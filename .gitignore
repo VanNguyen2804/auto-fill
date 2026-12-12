@@ -4,3 +4,4 @@ frontend/.angular/
 backend/target/
 __pycache__/
 *.docx
+DEPLOY_RENDER.md

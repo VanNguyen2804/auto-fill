@@ -6,3 +6,4 @@ backend/target
 __pycache__
 *.docx
 **/*.docx
+DEPLOY_RENDER.md
