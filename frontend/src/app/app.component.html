@@ -1,0 +1,53 @@
+<header><div class="header-inner"><h1>Điền bệnh án ngoại trú</h1><p>Chọn mẫu, đối chiếu dữ liệu bệnh nhân rồi tải file Word đã điền.</p></div></header>
+<main>
+  <section>
+    <h2>1. Mẫu Word và phiên bản</h2>
+    <div class="upload-grid">
+      <label>Tải mẫu Word mới (.docx)
+        <input type="file" accept=".docx" (change)="onTemplate($event)" [disabled]="busy">
+      </label>
+      <label *ngIf="documents.length">Chọn mẫu đã lưu
+        <select [ngModel]="documentId" (ngModelChange)="loadDocument($event)" [disabled]="busy">
+          <option *ngFor="let item of documents" [ngValue]="item.id">{{item.fileName}} · phiên bản {{item.version}}</option>
+        </select>
+      </label>
+    </div>
+    <p class="hint">Mỗi lần tải lên tạo một phiên bản mới trong bảng DOCUMENT. Mẫu Word không nằm trong GitHub. Với mẫu mới, đặt mã trường như <code ngNonBindable>{{ho_ten}}</code> tại vị trí cần điền.</p>
+    <p class="summary" *ngIf="detail">Đang dùng: <strong>{{detail.fileName}}</strong> · phiên bản <strong>{{detail.version}}</strong> · <strong>{{detail.fieldCount}} trường</strong>.</p>
+  </section>
+
+  <section>
+    <h2>2. Danh sách bệnh nhân</h2>
+    <label>Tải danh sách (.xlsx, .csv, .json)
+      <input type="file" accept=".xlsx,.csv,.json" (change)="onPatients($event)" [disabled]="busy">
+    </label>
+    <p class="hint">Dòng đầu của Excel hoặc CSV là tên cột. Mỗi dòng tiếp theo là một bệnh nhân.</p>
+    <label *ngIf="rows.length" class="patient-choice">Chọn bệnh nhân
+      <select [(ngModel)]="selected" (ngModelChange)="selectPatient()">
+        <option *ngFor="let row of rows; let i = index" [ngValue]="i">{{i + 1}}. {{row['ho_ten'] || 'Chưa có tên'}}</option>
+      </select>
+    </label>
+  </section>
+
+  <section *ngIf="detail">
+    <h2>3. Kiểm tra và chỉnh sửa kết quả điền</h2>
+    <p class="summary">{{detail.fieldCount}} trường · {{matchedCount}} lấy từ danh sách · {{editedCount}} đã chỉnh sửa · {{filledCount}} sẽ có giá trị trong file Word.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Trường</th><th>Từ danh sách</th><th>Giá trị sẽ điền</th><th>Trạng thái</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let field of detail.fields">
+            <th scope="row">{{field.label}}<small>{{field.name}}</small></th>
+            <td>{{sourceValue(field) || '—'}}</td>
+            <td><input [attr.aria-label]="'Giá trị ' + field.label" [(ngModel)]="values[field.name]" autocomplete="off"></td>
+            <td><span class="state" [class.missing]="!values[field.name]">{{fieldStatus(field)}}</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="hint" *ngIf="detail.mode === 'dotted'">Mẫu dùng dấu chấm thay cho mã trường. Hãy mở file kết quả để kiểm tra các ô vuông và khoảng trống chưa có nhãn rõ.</p>
+  </section>
+
+  <button type="button" [disabled]="busy || !documentId" (click)="download()">Tải bệnh án .docx</button>
+  <p class="status" role="status">{{status}}</p>
+</main>
