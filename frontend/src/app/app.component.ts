@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 
 interface Field { name: string; label: string; }
+interface SourceColumn extends Field { mappedNames: string[]; }
 interface StoredDocument { id: number; fileName: string; version: number; createdAt: string; }
 interface DocumentDetail extends StoredDocument { fields: Field[]; fieldCount: number; mode: string; }
 type Patient = Record<string, string>;
@@ -21,6 +22,7 @@ export class AppComponent implements OnInit {
   documentId?: number;
   detail?: DocumentDetail;
   rows: Patient[] = [];
+  sourceColumns: SourceColumn[] = [];
   values: Patient = {};
   selected = 0;
   status = '';
@@ -34,7 +36,7 @@ export class AppComponent implements OnInit {
     try {
       this.documents = await firstValueFrom(this.http.get<StoredDocument[]>('/api/documents'));
       if (!this.documentId && this.documents.length) await this.loadDocument(this.documents[0].id);
-    } catch (error) { this.showError(error); }
+    } catch (error) { await this.showError(error); }
   }
 
   async onTemplate(event: Event): Promise<void> {
@@ -52,7 +54,7 @@ export class AppComponent implements OnInit {
       this.selectPatient();
       this.documents = await firstValueFrom(this.http.get<StoredDocument[]>('/api/documents'));
       this.status = `Đã lưu ${detail.fileName}, phiên bản ${detail.version} với ${detail.fieldCount} trường.`;
-    } catch (error) { this.showError(error); }
+    } catch (error) { await this.showError(error); }
     finally { this.busy = false; }
   }
 
@@ -62,7 +64,7 @@ export class AppComponent implements OnInit {
       this.documentId = id;
       this.selectPatient();
       this.status = `Đang dùng ${this.detail.fileName}, phiên bản ${this.detail.version}.`;
-    } catch (error) { this.showError(error); }
+    } catch (error) { await this.showError(error); }
   }
 
   async onPatients(event: Event): Promise<void> {
@@ -73,12 +75,13 @@ export class AppComponent implements OnInit {
     this.busy = true;
     try {
       const form = new FormData(); form.append('file', file);
-      const result = await firstValueFrom(this.http.post<{rows: Patient[]}>('/api/patients', form));
+      const result = await firstValueFrom(this.http.post<{rows: Patient[]; columns: SourceColumn[]}>('/api/patients', form));
       this.rows = result.rows;
+      this.sourceColumns = result.columns;
       this.selected = 0;
       this.selectPatient();
       this.status = `Đã đọc ${this.rows.length} bệnh nhân. Kiểm tra các giá trị trước khi tải Word.`;
-    } catch (error) { this.showError(error); }
+    } catch (error) { await this.showError(error); }
     finally { this.busy = false; }
   }
 
@@ -88,6 +91,11 @@ export class AppComponent implements OnInit {
   }
 
   sourceValue(field: Field): string { return this.rows[this.selected]?.[field.name] ?? ''; }
+
+  mappedFields(column: SourceColumn): string {
+    const matches = this.detail?.fields.filter(field => column.mappedNames.includes(field.name)) ?? [];
+    return matches.length ? matches.map(field => field.label).join(', ') : 'Chưa có trong mẫu Word';
+  }
 
   fieldStatus(field: Field): string {
     const source = this.sourceValue(field).trim();
@@ -108,6 +116,15 @@ export class AppComponent implements OnInit {
     return (this.detail?.fields ?? []).filter(field => this.fieldStatus(field) === 'Đã chỉnh sửa').length;
   }
 
+  get sortedFields(): Field[] {
+    return [...(this.detail?.fields ?? [])].sort((left, right) => {
+      const rank = (field: Field): number => field.name === 'ho_ten' ? 0 : this.values[field.name]?.trim() ? 1 : 2;
+      return rank(left) - rank(right);
+    });
+  }
+
+  trackField(_index: number, field: Field): string { return field.name; }
+
   async download(): Promise<void> {
     if (!this.documentId) { this.status = 'Chọn hoặc tải mẫu Word trước khi tạo bệnh án.'; return; }
     this.busy = true;
@@ -117,18 +134,31 @@ export class AppComponent implements OnInit {
       form.append('documentId', String(this.documentId));
       form.append('values', JSON.stringify(this.values));
       const response = await firstValueFrom(this.http.post('/api/generate', form, {responseType: 'blob'}));
+      if (!response.size) throw new Error('File Word trả về rỗng.');
+      const signature = new Uint8Array(await response.slice(0, 2).arrayBuffer());
+      if (signature[0] !== 0x50 || signature[1] !== 0x4b)
+        throw new Error('Máy chủ không trả về file .docx hợp lệ.');
       const url = URL.createObjectURL(response);
       const link = document.createElement('a');
       link.href = url;
       link.download = `Benh_an_${(this.values['ho_ten'] || 'benh_nhan').replace(/[^\p{L}\p{N}_-]+/gu, '_')}.docx`;
+      link.style.display = 'none';
+      document.body.appendChild(link);
       link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      setTimeout(() => { link.remove(); URL.revokeObjectURL(url); }, 60000);
       this.status = 'Đã tạo file. Hãy mở Word để kiểm tra trước khi sử dụng.';
-    } catch (error) { this.showError(error); }
+    } catch (error) { await this.showError(error); }
     finally { this.busy = false; }
   }
 
-  private showError(error: unknown): void {
+  private async showError(error: unknown): Promise<void> {
+    if (error instanceof HttpErrorResponse && error.error instanceof Blob) {
+      try {
+        const detail = JSON.parse(await error.error.text()) as {error?: string};
+        this.status = detail.error || error.message;
+        return;
+      } catch { /* Use the HTTP error below. */ }
+    }
     this.status = error instanceof HttpErrorResponse ? (error.error?.error || error.message) : String(error);
   }
 }

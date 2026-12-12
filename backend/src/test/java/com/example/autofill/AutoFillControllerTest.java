@@ -1,0 +1,44 @@
+package com.example.autofill;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.time.Instant;
+import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+class AutoFillControllerTest {
+    @Test
+    void downloadsFilledDocxFromSavedVersion() throws Exception {
+        byte[] template;
+        try (XWPFDocument document = new XWPFDocument(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            document.createParagraph().createRun().setText("Họ và tên: {{ho_ten}}");
+            document.write(output);
+            template = output.toByteArray();
+        }
+        DocumentRepository repository = mock(DocumentRepository.class);
+        when(repository.find(7)).thenReturn(new DocumentRepository.StoredDocument(
+            7, "template.docx", 2, Instant.now(), template));
+        ObjectMapper mapper = new ObjectMapper();
+        var controller = new AutoFillController(new PatientParser(mapper), new DocumentService(), repository, mapper);
+        var mvc = MockMvcBuilders.standaloneSetup(controller).build();
+        var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+            .multipart("/api/generate")
+            .param("documentId", "7")
+            .param("values", "{\"ho_ten\":\"Nguyễn Văn Mẫu\"}"))
+            .andReturn().getResponse();
+        assertEquals(200, response.getStatus());
+        assertTrue(response.getContentType().contains("application/vnd.openxmlformats-officedocument.wordprocessingml.document"));
+        assertTrue(response.getHeader("Content-Disposition").contains("attachment"));
+        try (XWPFDocument result = new XWPFDocument(new ByteArrayInputStream(response.getContentAsByteArray()))) {
+            assertEquals("Họ và tên: Nguyễn Văn Mẫu", result.getParagraphs().get(0).getText());
+        }
+    }
+}

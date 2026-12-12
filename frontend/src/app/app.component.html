@@ -29,14 +29,36 @@
     </label>
   </section>
 
+  <div class="download-bar">
+    <button type="button" [disabled]="busy || !documentId" (click)="download()">Tải bệnh án .docx</button>
+    <p class="status" role="status">{{status}}</p>
+  </div>
+
+  <section *ngIf="rows.length">
+    <h2>3. Các cột đọc từ danh sách</h2>
+    <p class="summary">Đã đọc {{sourceColumns.length}} cột. Giá trị bên dưới thuộc bệnh nhân đang chọn.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Cột trong file</th><th>Giá trị đã đọc</th><th>Trường tương ứng trong Word</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let column of sourceColumns">
+            <th scope="row">{{column.label}}</th>
+            <td>{{sourceValue(column) || '—'}}</td>
+            <td>{{mappedFields(column)}}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
   <section *ngIf="detail">
-    <h2>3. Kiểm tra và chỉnh sửa kết quả điền</h2>
+    <h2>4. Kiểm tra và chỉnh sửa kết quả điền</h2>
     <p class="summary">{{detail.fieldCount}} trường · {{matchedCount}} lấy từ danh sách · {{editedCount}} đã chỉnh sửa · {{filledCount}} sẽ có giá trị trong file Word.</p>
     <div class="table-wrap">
       <table>
         <thead><tr><th>Trường</th><th>Từ danh sách</th><th>Giá trị sẽ điền</th><th>Trạng thái</th></tr></thead>
         <tbody>
-          <tr *ngFor="let field of detail.fields">
+          <tr *ngFor="let field of sortedFields; trackBy: trackField">
             <th scope="row">{{field.label}}<small>{{field.name}}</small></th>
             <td>{{sourceValue(field) || '—'}}</td>
             <td><input [attr.aria-label]="'Giá trị ' + field.label" [(ngModel)]="values[field.name]" autocomplete="off"></td>
@@ -48,6 +70,4 @@
     <p class="hint" *ngIf="detail.mode === 'dotted'">Mẫu dùng dấu chấm thay cho mã trường. Hãy mở file kết quả để kiểm tra các ô vuông và khoảng trống chưa có nhãn rõ.</p>
   </section>
 
-  <button type="button" [disabled]="busy || !documentId" (click)="download()">Tải bệnh án .docx</button>
-  <p class="status" role="status">{{status}}</p>
 </main>

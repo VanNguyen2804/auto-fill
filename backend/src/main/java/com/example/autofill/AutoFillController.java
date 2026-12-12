@@ -37,8 +37,8 @@ public class AutoFillController {
     public Map<String, String> health() { return Map.of("status", "ok"); }
 
     @PostMapping(value = "/api/patients", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public Map<String, List<Map<String, String>>> patients(@RequestPart("file") MultipartFile file) throws Exception {
-        return Map.of("rows", parser.parse(file));
+    public PatientParser.ParsedPatients patients(@RequestPart("file") MultipartFile file) throws Exception {
+        return parser.parseWithColumns(file);
     }
 
     @PostMapping(value = "/api/documents", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

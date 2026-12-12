@@ -24,10 +24,15 @@ import org.springframework.web.multipart.MultipartFile;
 
 @Service
 public class PatientParser {
+    public record Column(String name, String label, List<String> mappedNames) {}
+    public record ParsedPatients(List<Map<String, String>> rows, List<Column> columns) {}
     private final ObjectMapper mapper;
     private static final Map<String, String> ALIASES = Map.ofEntries(
         Map.entry("ho_va_ten", "ho_ten"), Map.entry("ten_benh_nhan", "ho_ten"),
-        Map.entry("ten", "ho_ten"), Map.entry("sinh_ngay", "ngay_sinh"),
+        Map.entry("ten", "ho_ten"), Map.entry("benh_nhan", "ho_ten"),
+        Map.entry("sinh_ngay", "ngay_sinh"), Map.entry("so_hsba", "so_luu_tru"),
+        Map.entry("ma_bn", "ma_benh_nhan"), Map.entry("ngay_vao_vien", "thoi_gian_kham"),
+        Map.entry("the_bhyt", "so_the_bhyt"), Map.entry("ma_icd", "ma_benh"),
         Map.entry("so_dien_thoai", "dien_thoai"), Map.entry("sdt", "dien_thoai"),
         Map.entry("chan_doan", "chan_doan_ban_dau"), Map.entry("bhyt", "so_the_bhyt"),
         Map.entry("gioi", "gioi_tinh"));
@@ -38,26 +43,36 @@ public class PatientParser {
         String plain = Normalizer.normalize(source == null ? "" : source, Normalizer.Form.NFD)
             .replaceAll("\\p{M}", "").toLowerCase().replace('đ', 'd');
         String normalized = plain.replaceAll("[^a-z0-9]+", "_").replaceAll("^_+|_+$", "");
-        return ALIASES.getOrDefault(normalized, normalized);
+        return normalized;
     }
 
     public List<Map<String, String>> parse(MultipartFile file) throws Exception {
+        return parseWithColumns(file).rows();
+    }
+
+    public ParsedPatients parseWithColumns(MultipartFile file) throws Exception {
         if (file == null || file.isEmpty()) throw new IllegalArgumentException("Chọn file danh sách bệnh nhân");
         String name = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().toLowerCase();
         byte[] bytes = file.getBytes();
         List<Map<String, String>> result = new ArrayList<>();
+        Map<String, String> labels = new LinkedHashMap<>();
         if (name.endsWith(".json")) {
             JsonNode root = mapper.readTree(bytes);
             Iterable<JsonNode> items = root.isArray() ? root : List.of(root);
             for (JsonNode item : items) {
                 if (!item.isObject()) throw new IllegalArgumentException("JSON phải là một bệnh nhân hoặc danh sách bệnh nhân");
                 Map<String, String> row = new LinkedHashMap<>();
-                item.fields().forEachRemaining(entry -> row.put(key(entry.getKey()), entry.getValue().asText("")));
+                item.fields().forEachRemaining(entry -> {
+                    String column = key(entry.getKey());
+                    labels.putIfAbsent(column, entry.getKey());
+                    row.put(column, entry.getValue().asText(""));
+                });
                 result.add(row);
             }
         } else if (name.endsWith(".csv")) {
             String csv = new String(bytes, StandardCharsets.UTF_8).replaceFirst("^\\uFEFF", "");
             try (CSVParser parsed = CSVParser.parse(csv, CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true).build())) {
+                parsed.getHeaderMap().keySet().forEach(header -> labels.putIfAbsent(key(header), header));
                 for (var record : parsed) {
                     Map<String, String> row = new LinkedHashMap<>();
                     record.toMap().forEach((header, value) -> row.put(key(header), value));
@@ -68,8 +83,12 @@ public class PatientParser {
             try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
                 Sheet sheet = workbook.getSheetAt(0);
                 Row header = sheet.getRow(sheet.getFirstRowNum());
-                if (header == null) return result;
+                if (header == null) return new ParsedPatients(result, List.of());
                 DataFormatter formatter = new DataFormatter();
+                for (int col = 0; col < header.getLastCellNum(); col++) {
+                    String label = formatter.formatCellValue(header.getCell(col));
+                    if (!key(label).isBlank()) labels.putIfAbsent(key(label), label);
+                }
                 for (int rowIndex = header.getRowNum() + 1; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
                     Row data = sheet.getRow(rowIndex);
                     if (data == null) continue;
@@ -82,6 +101,37 @@ public class PatientParser {
                 }
             }
         } else throw new IllegalArgumentException("Danh sách hỗ trợ .xlsx, .csv hoặc .json");
-        return result;
+        for (Map<String, String> row : result) {
+            ALIASES.forEach((source, target) -> {
+                if (row.containsKey(source) && !row.containsKey(target)) row.put(target, row.get(source));
+            });
+            splitAddress(row);
+        }
+        return new ParsedPatients(result, labels.entrySet().stream()
+            .map(entry -> new Column(entry.getKey(), entry.getValue(), mappedNames(entry.getKey()))).toList());
+    }
+
+    private static List<String> mappedNames(String source) {
+        if (source.equals("dia_chi"))
+            return List.of("dia_chi", "thon_pho", "xa_phuong", "tinh_thanh");
+        String alias = ALIASES.get(source);
+        return alias == null ? List.of(source) : List.of(source, alias);
+    }
+
+    private static void splitAddress(Map<String, String> row) {
+        String address = row.get("dia_chi");
+        if (address == null || address.isBlank()) return;
+        List<String> otherParts = new ArrayList<>();
+        for (String rawPart : address.split(",")) {
+            String part = rawPart.trim();
+            if (part.isEmpty()) continue;
+            String normalized = key(part);
+            if (normalized.startsWith("xa_") || normalized.startsWith("phuong_"))
+                row.putIfAbsent("xa_phuong", part);
+            else if (normalized.startsWith("thanh_pho_") || normalized.startsWith("tinh_"))
+                row.putIfAbsent("tinh_thanh", part);
+            else otherParts.add(part);
+        }
+        if (!otherParts.isEmpty()) row.putIfAbsent("thon_pho", String.join(", ", otherParts));
     }
 }

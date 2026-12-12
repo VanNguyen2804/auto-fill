@@ -17,6 +17,8 @@ button { border: 0; border-radius: 7px; background: #12608a; color: white; paddi
 button:hover { background: #0c4b6e; }
 button:disabled { opacity: .5; cursor: wait; }
 .status { min-height: 22px; color: #a03920; }
+.download-bar { display: flex; align-items: center; gap: 16px; margin: 0 0 18px; flex-wrap: wrap; }
+.download-bar .status { margin: 0; }
 .table-wrap { overflow-x: auto; margin-top: 16px; }
 table { width: 100%; border-collapse: collapse; min-width: 700px; }
 th, td { border-bottom: 1px solid #dce7ee; padding: 10px; text-align: left; vertical-align: middle; }
