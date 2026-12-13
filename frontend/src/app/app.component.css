@@ -31,3 +31,11 @@ small { display: block; font-weight: 400; color: #607788; }
 .state { white-space: nowrap; color: #12608a; }
 .state.missing { color: #a03920; }
 .info-icon { display: inline-flex; align-items: center; justify-content: center; margin-left: 6px; width: 17px; height: 17px; border-radius: 50%; background: #a03920; color: white; font-size: 12px; font-weight: 700; cursor: help; }
+.loading-overlay { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 20px; background: #102d4673; backdrop-filter: blur(3px); }
+.loading-card { display: flex; flex-direction: column; align-items: center; gap: 10px; width: min(100%, 320px); padding: 30px 24px; border-radius: 20px; background: white; color: #17324a; text-align: center; box-shadow: 0 20px 55px #102d4640; }
+.loading-icon { display: grid; place-items: center; width: 68px; height: 68px; margin-bottom: 4px; border: 5px solid #dceff5; border-top-color: #16a6b6; border-right-color: #f4b447; border-radius: 50%; animation: loading-spin 1s linear infinite; }
+.loading-icon span { font-size: 28px; animation: loading-counter-spin 1s linear infinite; }
+.loading-subtitle { color: #607788; font-size: .9rem; }
+@keyframes loading-spin { to { transform: rotate(360deg); } }
+@keyframes loading-counter-spin { to { transform: rotate(-360deg); } }
+@media (prefers-reduced-motion: reduce) { .loading-icon, .loading-icon span { animation: none; } }

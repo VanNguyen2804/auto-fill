@@ -27,16 +27,20 @@ export class AppComponent implements OnInit {
   selected = 0;
   status = '';
   busy = false;
+  loadingMessage = '';
 
   constructor(private http: HttpClient) {}
 
   ngOnInit(): void { void this.loadDocuments(); }
 
   async loadDocuments(): Promise<void> {
+    this.busy = true;
+    this.loadingMessage = 'Đang tải danh sách mẫu Word...';
     try {
       this.documents = await firstValueFrom(this.http.get<StoredDocument[]>('/api/documents'));
       if (!this.documentId && this.documents.length) await this.loadDocument(this.documents[0].id);
     } catch (error) { await this.showError(error); }
+    finally { this.busy = false; }
   }
 
   async onTemplate(event: Event): Promise<void> {
@@ -45,6 +49,7 @@ export class AppComponent implements OnInit {
     if (!file) return;
     input.value = '';
     this.busy = true;
+    this.loadingMessage = 'Đang lưu mẫu Word...';
     this.status = 'Đang lưu mẫu Word và tạo phiên bản...';
     try {
       const form = new FormData(); form.append('template', file);
@@ -59,12 +64,15 @@ export class AppComponent implements OnInit {
   }
 
   async loadDocument(id: number): Promise<void> {
+    this.busy = true;
+    this.loadingMessage = 'Đang mở mẫu Word...';
     try {
       this.detail = await firstValueFrom(this.http.get<DocumentDetail>(`/api/documents/${id}`));
       this.documentId = id;
       this.selectPatient();
       this.status = `Đang dùng ${this.detail.fileName}, phiên bản ${this.detail.version}.`;
     } catch (error) { await this.showError(error); }
+    finally { this.busy = false; }
   }
 
   async onPatients(event: Event): Promise<void> {
@@ -73,6 +81,7 @@ export class AppComponent implements OnInit {
     if (!file) return;
     input.value = '';
     this.busy = true;
+    this.loadingMessage = 'Đang đọc danh sách bệnh nhân...';
     try {
       const form = new FormData(); form.append('file', file);
       const result = await firstValueFrom(this.http.post<{rows: Patient[]; columns: SourceColumn[]}>('/api/patients', form));
@@ -145,6 +154,7 @@ export class AppComponent implements OnInit {
   async download(): Promise<void> {
     if (!this.documentId) { this.status = 'Chọn hoặc tải mẫu Word trước khi tạo bệnh án.'; return; }
     this.busy = true;
+    this.loadingMessage = 'Đang tạo file Word...';
     this.status = 'Đang tạo file Word...';
     try {
       const form = new FormData();
@@ -171,6 +181,7 @@ export class AppComponent implements OnInit {
   async downloadZip(): Promise<void> {
     if (!this.documentId || !this.rows.length) return;
     this.busy = true;
+    this.loadingMessage = 'Đang tạo ZIP cho cả danh sách...';
     this.status = 'Đang tạo file ZIP cho toàn bộ danh sách...';
     try {
       const form = new FormData();

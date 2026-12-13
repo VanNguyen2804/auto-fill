@@ -1,4 +1,11 @@
 <header><div class="header-inner"><h1>Điền bệnh án ngoại trú</h1><p>Chọn mẫu, đối chiếu dữ liệu bệnh nhân rồi tải file Word đã điền.</p></div></header>
+<div *ngIf="busy" class="loading-overlay" role="status" aria-live="polite" aria-busy="true">
+  <div class="loading-card">
+    <div class="loading-icon" aria-hidden="true"><span>✨</span></div>
+    <strong>{{loadingMessage}}</strong>
+    <span class="loading-subtitle">Một chút nữa là xong!</span>
+  </div>
+</div>
 <main>
   <section>
     <h2>1. Mẫu Word và phiên bản</h2>
@@ -12,8 +19,6 @@
         </select>
       </label>
     </div>
-    <p class="hint">Mỗi lần tải lên tạo một phiên bản mới trong bảng DOCUMENT. Mẫu Word không nằm trong GitHub. Với mẫu mới, đặt mã trường như <code ngNonBindable>{{ho_ten}}</code> tại vị trí cần điền.</p>
-    <p class="summary" *ngIf="detail">Đang dùng: <strong>{{detail.fileName}}</strong> · phiên bản <strong>{{detail.version}}</strong> · <strong>{{detail.fieldCount}} trường</strong>.</p>
   </section>
 
   <section>
