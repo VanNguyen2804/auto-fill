@@ -12,6 +12,9 @@ input, select { width: 100%; margin-top: 6px; padding: 10px; border: 1px solid #
 input[type=file] { padding: 8px; }
 .hint { color: #536a7a; font-size: .9rem; margin: 8px 0 0; }
 .patient-choice { margin-top: 15px; }
+.patient-pages { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0 0 18px; }
+.patient-pages button { padding: 8px 12px; }
+.patient-pages label { max-width: 150px; }
 .summary { padding: 12px; background: #ecf6fa; border-radius: 6px; margin-bottom: 0; }
 button { border: 0; border-radius: 7px; background: #12608a; color: white; padding: 12px 20px; font: inherit; font-weight: 700; cursor: pointer; }
 button:hover { background: #0c4b6e; }

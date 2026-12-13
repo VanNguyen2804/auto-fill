@@ -1,8 +1,8 @@
 <header><div class="header-inner"><h1>Điền bệnh án ngoại trú</h1><p>Chọn mẫu, đối chiếu dữ liệu bệnh nhân rồi tải file Word đã điền.</p></div></header>
-<div *ngIf="busy" class="loading-overlay" role="status" aria-live="polite" aria-busy="true">
+<div *ngIf="busy()" class="loading-overlay" role="status" aria-live="polite" aria-busy="true">
   <div class="loading-card">
     <div class="loading-icon" aria-hidden="true"><span>✨</span></div>
-    <strong>{{loadingMessage}}</strong>
+    <strong>{{loadingMessage()}}</strong>
     <span class="loading-subtitle">Một chút nữa là xong!</span>
   </div>
 </div>
@@ -11,11 +11,11 @@
     <h2>1. Mẫu Word và phiên bản</h2>
     <div class="upload-grid">
       <label>Tải mẫu Word mới (.docx)
-        <input type="file" accept=".docx" (change)="onTemplate($event)" [disabled]="busy">
+        <input type="file" accept=".docx" (change)="onTemplate($event)" [disabled]="busy()">
       </label>
-      <label *ngIf="documents.length">Chọn mẫu đã lưu
-        <select [ngModel]="documentId" (ngModelChange)="loadDocument($event)" [disabled]="busy">
-          <option *ngFor="let item of documents" [ngValue]="item.id">{{item.fileName}} · phiên bản {{item.version}}</option>
+      <label *ngIf="documents().length">Chọn mẫu đã lưu
+        <select [ngModel]="documentId()" (ngModelChange)="loadDocument($event)" [disabled]="busy()">
+          <option *ngFor="let item of documents()" [ngValue]="item.id">{{item.fileName}} · phiên bản {{item.version}}</option>
         </select>
       </label>
     </div>
@@ -24,30 +24,39 @@
   <section>
     <h2>2. Danh sách bệnh nhân</h2>
     <label>Tải danh sách (.xlsx, .csv, .json)
-      <input type="file" accept=".xlsx,.csv,.json" (change)="onPatients($event)" [disabled]="busy">
+      <input type="file" accept=".xlsx,.csv,.json" (change)="onPatients($event)" [disabled]="busy()">
     </label>
     <p class="hint">Dòng đầu của Excel hoặc CSV là tên cột. Mỗi dòng tiếp theo là một bệnh nhân.</p>
-    <label *ngIf="rows.length" class="patient-choice">Chọn bệnh nhân
-      <select [(ngModel)]="selected" (ngModelChange)="selectPatient()">
-        <option *ngFor="let row of rows; let i = index" [ngValue]="i">{{i + 1}}. {{row['ho_ten'] || 'Chưa có tên'}}</option>
+    <label *ngIf="rows().length" class="patient-choice">Chọn bệnh nhân
+      <select [ngModel]="selected()" (ngModelChange)="selected.set($event); selectPatient()">
+        <option *ngFor="let item of visiblePatients(); trackBy: trackPatient" [ngValue]="item.index">{{item.index + 1}}. {{item.row['ho_ten'] || 'Chưa có tên'}}</option>
       </select>
     </label>
   </section>
 
-  <div class="download-bar">
-    <button type="button" [disabled]="busy || !documentId" (click)="download()">Tải bệnh án .docx</button>
-    <button type="button" [disabled]="busy || !documentId || !rows.length" (click)="downloadZip()">Tải cả danh sách .zip ({{rows.length}} file Word)</button>
-    <p class="status" role="status">{{status}}</p>
+  <div *ngIf="patientPageCount() > 1" class="patient-pages">
+    <button type="button" (click)="changePatientPage(patientPage() - 1)" [disabled]="patientPage() === 0">Trang trước</button>
+    <span>Trang {{patientPage() + 1}} / {{patientPageCount()}}</span>
+    <button type="button" (click)="changePatientPage(patientPage() + 1)" [disabled]="patientPage() + 1 >= patientPageCount()">Trang sau</button>
+    <label>Đến bệnh nhân số
+      <input type="number" min="1" [max]="rows().length" [ngModel]="selected() + 1" (ngModelChange)="selected.set($event - 1); selectPatient()">
+    </label>
   </div>
 
-  <section *ngIf="rows.length">
+  <div class="download-bar">
+    <button type="button" [disabled]="busy() || !documentId()" (click)="download()">Tải bệnh án .docx</button>
+    <button type="button" [disabled]="busy() || !documentId() || !rows().length" (click)="downloadZip()">Tải cả danh sách .zip ({{rows().length}} file Word)</button>
+    <p class="status" role="status">{{status()}}</p>
+  </div>
+
+  <section *ngIf="rows().length">
     <h2>3. Các cột đọc từ danh sách</h2>
-    <p class="summary">Đã đọc {{sourceColumns.length}} cột. Giá trị bên dưới thuộc bệnh nhân đang chọn.</p>
+    <p class="summary">Đã đọc {{sourceColumns().length}} cột. Giá trị bên dưới thuộc bệnh nhân đang chọn.</p>
     <div class="table-wrap">
       <table>
         <thead><tr><th>Cột trong file</th><th>Giá trị đã đọc</th><th>Trường tương ứng trong Word</th></tr></thead>
         <tbody>
-          <tr *ngFor="let column of sourceColumns">
+          <tr *ngFor="let column of sourceColumns()">
             <th scope="row">{{column.label}}</th>
             <td>{{sourceValue(column) || '—'}}</td>
             <td>{{mappedFields(column)}}</td>
@@ -57,20 +66,20 @@
     </div>
   </section>
 
-  <section *ngIf="detail">
+  <section *ngIf="detail()">
     <h2>4. Kiểm tra và chỉnh sửa kết quả điền</h2>
-    <p class="summary">{{detail.fieldCount}} trường · {{matchedCount}} lấy từ danh sách · {{editedCount}} đã chỉnh sửa · {{filledCount}} sẽ có giá trị trong file Word.</p>
+    <p class="summary">{{detail()!.fieldCount}} trường · {{counts().matched}} lấy từ danh sách · {{counts().edited}} đã chỉnh sửa · {{counts().filled}} sẽ có giá trị trong file Word.</p>
     <div class="table-wrap">
       <table>
         <thead><tr><th>Trường</th><th>Từ danh sách</th><th>Giá trị sẽ điền</th><th>Trạng thái</th></tr></thead>
-        <tbody *ngFor="let section of fieldSections">
+        <tbody *ngFor="let section of fieldSections()">
           <tr><th colspan="4" scope="colgroup">{{section.title}}</th></tr>
           <tr *ngFor="let field of section.fields; trackBy: trackField">
             <th scope="row">{{field.label}}<small>{{field.name}}</small></th>
             <td>{{sourceValue(field) || '—'}}</td>
-            <td><input [attr.aria-label]="'Giá trị ' + field.label" [(ngModel)]="values[field.name]" autocomplete="off"></td>
-            <td><span class="state" [class.missing]="!values[field.name]">{{fieldStatus(field)}}</span>
-              <span *ngIf="field.name === 'so_the_bhyt' && invalidBhyt(values[field.name])"
+            <td><input [attr.aria-label]="'Giá trị ' + field.label" [ngModel]="values()[field.name]" (ngModelChange)="updateValue(field.name, $event)" autocomplete="off"></td>
+            <td><span class="state" [class.missing]="!values()[field.name]">{{fieldStatus(field)}}</span>
+              <span *ngIf="field.name === 'so_the_bhyt' && invalidBhyt(values()[field.name])"
                     class="info-icon" tabindex="0" role="img" aria-label="Số BHYT không đúng"
                     title="Số BHYT không đúng">i</span>
             </td>
@@ -78,7 +87,7 @@
         </tbody>
       </table>
     </div>
-    <p class="hint" *ngIf="detail.mode === 'dotted'">Mẫu dùng dấu chấm thay cho mã trường. Hãy mở file kết quả để kiểm tra các ô vuông và khoảng trống chưa có nhãn rõ.</p>
+    <p class="hint" *ngIf="detail()?.mode === 'dotted'">Mẫu dùng dấu chấm thay cho mã trường. Hãy mở file kết quả để kiểm tra các ô vuông và khoảng trống chưa có nhãn rõ.</p>
   </section>
 
 </main>

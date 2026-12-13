@@ -1,4 +1,4 @@
-FROM node:20-slim AS frontend-builder
+FROM node:22.22.3-slim AS frontend-builder
 WORKDIR /app/frontend
 COPY frontend/package*.json ./
 RUN npm ci
@@ -9,7 +9,7 @@ FROM maven:3.9.6-eclipse-temurin-17 AS backend-builder
 WORKDIR /app/backend
 COPY backend/pom.xml ./
 COPY backend/src ./src
-COPY --from=frontend-builder /app/frontend/dist/auto-fill/ ./src/main/resources/static/
+COPY --from=frontend-builder /app/frontend/dist/auto-fill/browser/ ./src/main/resources/static/
 RUN mvn clean package -DskipTests -B
 
 FROM eclipse-temurin:17-jre-jammy

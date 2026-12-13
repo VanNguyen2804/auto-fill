@@ -2,22 +2,22 @@
   "name": "auto-fill-frontend",
   "version": "1.0.0",
   "private": true,
+  "engines": {"node": "^22.22.3 || ^24.15.0 || >=26.0.0"},
   "scripts": {"start": "ng serve --proxy-config proxy.conf.json", "build": "ng build"},
   "dependencies": {
-    "@angular/common": "^17.3.12",
-    "@angular/compiler": "^17.3.12",
-    "@angular/core": "^17.3.12",
-    "@angular/forms": "^17.3.12",
-    "@angular/platform-browser": "^17.3.12",
-    "@angular/platform-browser-dynamic": "^17.3.12",
-    "rxjs": "~7.8.1",
+    "@angular/common": "^22.3.3",
+    "@angular/compiler": "^22.3.3",
+    "@angular/core": "^22.3.3",
+    "@angular/forms": "^22.3.3",
+    "@angular/platform-browser": "^22.3.3",
+    "rxjs": "~7.8.2",
     "tslib": "^2.6.2",
-    "zone.js": "~0.14.4"
+    "zone.js": "~0.15.1"
   },
   "devDependencies": {
-    "@angular-devkit/build-angular": "^17.3.12",
-    "@angular/cli": "^17.3.12",
-    "@angular/compiler-cli": "^17.3.12",
-    "typescript": "~5.4.5"
+    "@angular/build": "^22.3.1",
+    "@angular/cli": "^22.3.1",
+    "@angular/compiler-cli": "^22.3.3",
+    "typescript": "~6.0.0"
   }
 }
