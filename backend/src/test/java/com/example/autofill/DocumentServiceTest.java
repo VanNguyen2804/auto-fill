@@ -168,4 +168,54 @@ class DocumentServiceTest {
             }
         }
     }
+
+    @Test
+    void discoversAndFillsLabelsWithoutLiteralDots() throws Exception {
+        try (XWPFDocument document = new XWPFDocument()) {
+            document.createParagraph().createRun().setText("MÃ BN:");
+            document.createParagraph().createRun().setText("SỐ HSBA:");
+            var person = document.createParagraph();
+            person.createRun().setText("Họ và tên (In hoa):");
+            person.createRun().addTab();
+            person.createRun().setText("2. Sinh ngày:");
+            assertEquals(java.util.List.of("ma_benh_nhan", "so_luu_tru", "ho_ten", "ngay_sinh"),
+                service.fields(document).stream().map(DocumentService.Field::name).toList());
+            byte[] result = service.generate(document, Map.of("ma_benh_nhan", "BN123", "so_luu_tru", "HS456",
+                "ho_ten", "Nguyễn Văn A", "ngay_sinh", "01/01/1990"));
+            try (XWPFDocument filled = service.open(result)) {
+                assertEquals("MÃ BN: BN123", filled.getParagraphs().get(0).getText());
+                assertEquals("SỐ HSBA: HS456", filled.getParagraphs().get(1).getText());
+                assertTrue(filled.getParagraphs().get(2).getText().contains("Họ và tên (In hoa): Nguyễn Văn A"));
+                assertTrue(filled.getParagraphs().get(2).getText().contains("Sinh ngày: 01/01/1990"));
+            }
+        }
+    }
+
+    @Test
+    void mapsTabbedAndPunctuationVariationsWithoutFalseHeadings() throws Exception {
+        try (XWPFDocument document = new XWPFDocument()) {
+            document.createParagraph().createRun().setText("KHOA KHÁM BỆNH");
+            document.createParagraph().createRun().setText("Xã, phường........ Huyện (Q, Tx)........");
+            var history = document.createParagraph();
+            history.createRun().setText("+");
+            history.createRun().addTab();
+            history.createRun().setText("Bản");
+            history.createRun().addTab();
+            history.createRun().setText("thân: ........");
+            document.createParagraph().createRun().setText("Giám đốc bệnh viện");
+            assertEquals(java.util.List.of("xa_phuong", "quan_huyen", "tien_su_ban_than"),
+                service.fields(document).stream().map(DocumentService.Field::name).toList());
+        }
+    }
+
+    @Test
+    void doesNotDuplicateValueAfterReplacingNamedPlaceholder() throws Exception {
+        try (XWPFDocument document = new XWPFDocument()) {
+            document.createParagraph().createRun().setText("Họ và tên (In hoa): {{ho_ten}}");
+            byte[] result = service.generate(document, Map.of("ho_ten", "Nguyễn Văn A"));
+            try (XWPFDocument filled = service.open(result)) {
+                assertEquals("Họ và tên (In hoa): Nguyễn Văn A", filled.getParagraphs().get(0).getText());
+            }
+        }
+    }
 }

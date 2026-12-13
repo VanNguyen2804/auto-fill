@@ -5,6 +5,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -35,6 +36,8 @@ public class DocumentService {
     private static final Map<String, String> ANCHORS = new LinkedHashMap<>();
     static {
         String[][] anchors = {
+            {"ma_benh_nhan","MÃ BN:"},{"ngay_sinh","Sinh ngày:"},{"gioi_tinh","Giới:"},
+            {"tuoi","Tuổi"},{"thoi_gian_kham","Đến khám bệnh lúc:"},
             {"benh_vien","Bệnh viện:"},{"khoa","KHOA:"},{"so_ngoai_tru","Số ngoại trú:"},
             {"so_luu_tru","Số lưu trữ:"},{"ho_ten","Họ và tên (In hoa) :"},
             {"nghe_nghiep","Nghề nghiệp:"},{"dan_toc","Dân tộc:"},{"quoc_tich","Ngoại kiều:"},
@@ -85,27 +88,25 @@ public class DocumentService {
             Matcher matcher = TOKEN.matcher(line);
             while (matcher.find()) labels.putIfAbsent(matcher.group(1),
                 new Field(matcher.group(1), labelBeforeToken(line, matcher.start(), matcher.group(1)), section));
-        }
-        {
-            section = "";
-            for (XWPFParagraph paragraph : bodyParagraphs(document)) {
-                String line = paragraph.getText();
-                Matcher heading = SECTION.matcher(line);
-                if (heading.matches()) {
-                    section = heading.group(1).toUpperCase() + ". " + heading.group(2).trim();
-                } else if (line.trim().equalsIgnoreCase(SUMMARY_SECTION)) {
-                    section = line.trim();
-                }
-                Matcher dotted = Pattern.compile("([^:;\\n\\t.]{2,}?)\\s*[:：]\\s*\\.{3,}").matcher(line);
-                while (dotted.find()) {
-                    String label = cleanLabel(dotted.group(1).replaceFirst("^\\s*[IVXLCDM]+\\s*[.．:)）-]?\\s+", ""));
-                    String name = fieldName(label);
-                    if (!name.isBlank()) labels.putIfAbsent(name, new Field(name, label, section));
-                }
-                Matcher healthCard = HEALTH_CARD.matcher(line);
-                if (healthCard.find()) labels.putIfAbsent("so_the_bhyt",
-                    new Field("so_the_bhyt", healthCard.group(1), section));
+            Matcher dotted = Pattern.compile("([^:;\\n.]{2,}?)\\s*[:：]\\s*\\.{3,}").matcher(line);
+            while (dotted.find()) {
+                String label = cleanLabel(dotted.group(1).replaceFirst("^\\s*[IVXLCDM]+\\s*[.．:)）-]?\\s+", ""));
+                String name = fieldName(label);
+                if (!name.isBlank()) labels.putIfAbsent(name, new Field(name, label, section));
             }
+            for (var entry : ANCHORS.entrySet().stream()
+                .sorted(Comparator.comparingInt(item -> anchorStart(line, item.getValue()))).toList()) {
+                Matcher anchorMatch = anchorPattern(entry.getValue()).matcher(line);
+                if (anchorMatch.find() && (!entry.getValue().trim().endsWith(":")
+                    || line.substring(anchorMatch.start(), anchorMatch.end()).contains(":")
+                    || line.substring(anchorMatch.end()).matches("^\\s*\\.{3,}.*")))
+                    labels.putIfAbsent(entry.getKey(), new Field(entry.getKey(), cleanLabel(entry.getValue()), section));
+            }
+            if (anchorPattern("SỐ HSBA:").matcher(line).find())
+                labels.putIfAbsent("so_luu_tru", new Field("so_luu_tru", "SỐ HSBA", section));
+            Matcher healthCard = HEALTH_CARD.matcher(line);
+            if (healthCard.find()) labels.putIfAbsent("so_the_bhyt",
+                new Field("so_the_bhyt", healthCard.group(1), section));
         }
         return List.copyOf(labels.values());
     }
@@ -131,7 +132,28 @@ public class DocumentService {
     }
 
     private String cleanLabel(String label) {
-        return label.trim().replaceFirst("[\\s:：]+$", "").trim();
+        return label.replaceAll("^[+\\s]+", "").trim().replaceFirst("[\\s:：]+$", "").trim();
+    }
+
+    private Pattern anchorPattern(String anchor) {
+        String trimmed = anchor.trim();
+        boolean colon = trimmed.endsWith(":");
+        if (colon) trimmed = trimmed.substring(0, trimmed.length() - 1);
+        StringBuilder flexible = new StringBuilder();
+        for (int i = 0; i < trimmed.length(); i++) {
+            char character = trimmed.charAt(i);
+            if (Character.isWhitespace(character)) flexible.append("\\s*");
+            else if (character == ',' || character == '(' || character == ')')
+                flexible.append("\\s*").append(Pattern.quote(String.valueOf(character))).append("\\s*");
+            else flexible.append(Pattern.quote(String.valueOf(character)));
+        }
+        if (colon) flexible.append("\\s*[:：]?");
+        return Pattern.compile(flexible.toString(), Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    }
+
+    private int anchorStart(String line, String anchor) {
+        Matcher match = anchorPattern(anchor).matcher(line);
+        return match.find() ? match.start() : Integer.MAX_VALUE;
     }
 
     private String fieldName(String label) {
@@ -153,6 +175,10 @@ public class DocumentService {
             String before = paragraph.getText();
             String after = replaceTokens(fillOriginal(before, values), values);
             if (!before.equals(after)) replaceParagraph(paragraph, after);
+            insertAfterLabel(paragraph, before, "MÃ BN:", "ma_benh_nhan", values.get("ma_benh_nhan"));
+            insertAfterLabel(paragraph, before, "SỐ HSBA:", "so_luu_tru", values.get("so_luu_tru"));
+            insertAfterLabel(paragraph, before, "Họ và tên (In hoa):", "ho_ten", values.get("ho_ten"));
+            insertAfterLabel(paragraph, before, "Sinh ngày:", "ngay_sinh", values.get("ngay_sinh"));
         }
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             document.write(out);
@@ -174,9 +200,7 @@ public class DocumentService {
             String value = values.get(entry.getKey());
             if (value == null || value.isBlank()) continue;
             String anchor = entry.getValue();
-            String flexibleAnchor = Arrays.stream(anchor.trim().split("\\s+"))
-                .map(Pattern::quote).reduce((left, right) -> left + "\\s*" + right).orElse("");
-            text = text.replaceFirst(flexibleAnchor + "\\s*\\.{3,}", Matcher.quoteReplacement(anchor + value));
+            text = text.replaceFirst(anchorPattern(anchor).pattern() + "\\s*\\.{3,}", Matcher.quoteReplacement(anchor + value));
         }
         text = fillPattern(text, "(Sinh ngày:)\\s*(?:☐\\s*){8}", values.get("ngay_sinh"));
         text = fillPattern(text, "(Tuổi:)\\s*(?:☐\\s*){2}", values.get("tuoi"));
@@ -198,7 +222,7 @@ public class DocumentService {
                 text = boxes.replaceFirst(Matcher.quoteReplacement(numbered.toString()));
             }
         }
-        Matcher dotted = Pattern.compile("([^:;\\n\\t.]{2,}?)\\s*[:：]\\s*\\.{3,}").matcher(text);
+        Matcher dotted = Pattern.compile("([^:;\\n.]{2,}?)\\s*[:：]\\s*\\.{3,}").matcher(text);
         StringBuffer filled = new StringBuffer();
         while (dotted.find()) {
             String value = values.get(fieldName(cleanLabel(dotted.group(1))));
@@ -221,6 +245,32 @@ public class DocumentService {
         else {
             runs.get(0).setText(text, 0);
             for (int i = 1; i < runs.size(); i++) runs.get(i).setText("", 0);
+        }
+    }
+
+    private void insertAfterLabel(XWPFParagraph paragraph, String original, String label, String field, String value) {
+        if (value == null || value.isBlank()) return;
+        Matcher token = TOKEN.matcher(original);
+        while (token.find()) if (token.group(1).equals(field)) return;
+        Matcher originalMatch = anchorPattern(label).matcher(original);
+        if (!originalMatch.find()) return;
+        String following = original.substring(originalMatch.end());
+        if (following.matches("^\\s*\\.{3,}.*") || following.stripLeading().startsWith("{{")) return;
+        if (!following.isBlank() && !following.startsWith("\t")
+            && !following.stripLeading().matches("^\\d+[.)].*")) return;
+        Matcher match = anchorPattern(label).matcher(paragraph.getText());
+        if (!match.find()) return;
+        int position = match.end();
+        int offset = 0;
+        for (XWPFRun run : paragraph.getRuns()) {
+            String text = run.text();
+            if (text == null) text = "";
+            if (position <= offset + text.length() && !text.isEmpty()) {
+                int index = position - offset;
+                run.setText(text.substring(0, index) + " " + value + text.substring(index), 0);
+                return;
+            }
+            offset += text.length();
         }
     }
 
