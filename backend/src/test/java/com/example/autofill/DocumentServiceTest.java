@@ -13,11 +13,84 @@ class DocumentServiceTest {
     private final DocumentService service = new DocumentService();
 
     @Test
+    void groupsFieldsByRomanNumberedHeadingsInTemplate() throws Exception {
+        try (XWPFDocument document = new XWPFDocument()) {
+            document.createParagraph().createRun().setText("I. Hành chính");
+            document.createParagraph().createRun().setText("Họ tên: {{ho_ten}}");
+            document.createParagraph().createRun().setText("II. Lý do vào viện");
+            document.createParagraph().createRun().setText("Lý do: {{ly_do_vao_vien}}");
+            assertEquals("I. Hành chính", service.fields(document).get(0).section());
+            assertEquals("II. Lý do vào viện", service.fields(document).get(1).section());
+        }
+    }
+
+    @Test
+    void groupsDottedFieldOnSameLineAsRomanHeading() throws Exception {
+        try (XWPFDocument document = new XWPFDocument()) {
+            document.createParagraph().createRun().setText("I. HÀNH CHÍNH :");
+            document.createParagraph().createRun().setText("Tên: ........");
+            document.createParagraph().createRun().setText("II. LÝ DO VÀO VIỆN :........");
+            var fields = service.fields(document);
+            assertEquals("I. HÀNH CHÍNH", fields.get(0).section());
+            assertEquals("II. LÝ DO VÀO VIỆN", fields.get(1).section());
+            assertEquals("LÝ DO VÀO VIỆN", fields.get(1).label());
+        }
+    }
+
+    @Test
+    void treatsUnnumberedSummaryAsItsOwnSection() throws Exception {
+        try (XWPFDocument document = new XWPFDocument()) {
+            document.createParagraph().createRun().setText("IV. KHÁM BỆNH:");
+            document.createParagraph().createRun().setText("Chẩn đoán: {{chan_doan}}");
+            document.createParagraph().createRun().setText("TỔNG KẾT BỆNH ÁN");
+            document.createParagraph().createRun().setText("Phương pháp điều trị: {{phuong_phap_dieu_tri}}");
+            var fields = service.fields(document);
+            assertEquals("IV. KHÁM BỆNH", fields.get(0).section());
+            assertEquals("TỔNG KẾT BỆNH ÁN", fields.get(1).section());
+        }
+    }
+
+    @Test
+    void fillsHealthCardCharactersIntoFifteenBoxesOnlyWhenValid() throws Exception {
+        byte[] template;
+        try (XWPFDocument document = new XWPFDocument(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            document.createParagraph().createRun().setText("I. HÀNH CHÍNH :");
+            document.createParagraph().createRun().setText("Số thẻ BHYT ☐ ☐ ☐ ☐ ☐ ☐ ☐ ☐ ☐ ☐ ☐ ☐ ☐ ☐ ☐");
+            assertEquals(new DocumentService.Field("so_the_bhyt", "Số thẻ BHYT", "I. HÀNH CHÍNH"),
+                service.fields(document).get(0));
+            document.write(output);
+            template = output.toByteArray();
+        }
+        try (XWPFDocument document = service.open(template);
+             XWPFDocument filled = service.open(service.generate(document, Map.of("so_the_bhyt", "GD4010123456789")))) {
+            assertEquals("Số thẻ BHYT G D 4 0 1 0 1 2 3 4 5 6 7 8 9", filled.getParagraphs().get(1).getText());
+        }
+        try (XWPFDocument document = service.open(template);
+             XWPFDocument filled = service.open(service.generate(document, Map.of("so_the_bhyt", "invalid")))) {
+            assertTrue(filled.getParagraphs().get(1).getText().contains("☐ ☐ ☐"));
+        }
+    }
+
+    @Test
+    void discoversAndFillsLabelsFromUploadedDottedTemplate() throws Exception {
+        try (XWPFDocument document = new XWPFDocument()) {
+            document.createParagraph().createRun().setText("Custom visit code: ........");
+            assertEquals(new DocumentService.Field("custom_visit_code", "Custom visit code"), service.fields(document).get(0));
+            byte[] result = service.generate(document, Map.of("custom_visit_code", "ABC-123"));
+            try (XWPFDocument filled = new XWPFDocument(new ByteArrayInputStream(result))) {
+                assertEquals("Custom visit code:ABC-123", filled.getParagraphs().get(0).getText());
+            }
+        }
+    }
+
+    @Test
     void fillsDottedDocumentWithoutBundlingPatientTemplate() throws Exception {
         byte[] template;
         try (XWPFDocument document = new XWPFDocument(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             document.createParagraph().createRun().setText("Họ và tên (In hoa) :....................");
             document.createParagraph().createRun().setText("LÝ DO VÀO VIỆN :....................");
+            document.createParagraph().createRun().setText("III. BỆNH ÁN - 1. Bệnh sử: ....................");
+            document.createParagraph().createRun().setText("Quá trình bệnh lý:....................");
             document.createParagraph().createRun().setText("Chẩn đoán ban đầu :....................");
             document.write(output);
             template = output.toByteArray();
@@ -25,12 +98,15 @@ class DocumentServiceTest {
         MockMultipartFile file = new MockMultipartFile("template", "template.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", template);
         try (XWPFDocument original = service.open(file)) {
             byte[] result = service.generate(original, Map.of(
-                "ho_ten", "Nguyễn Văn A", "ly_do_vao_vien", "Đau họng", "chan_doan_ban_dau", "Viêm họng"));
+                "ho_ten", "Nguyễn Văn A", "ly_do_vao_vien", "Đau họng", "chan_doan_ban_dau", "Viêm họng",
+                "qua_trinh_benh_ly", "Viêm họng", "benh_su", "Viêm họng"));
             try (XWPFDocument filled = new XWPFDocument(new ByteArrayInputStream(result))) {
                 String text = filled.getParagraphs().stream().map(p -> p.getText()).reduce("", (a, b) -> a + b);
                 assertTrue(text.contains("Nguyễn Văn A"));
                 assertTrue(text.contains("Đau họng"));
                 assertTrue(text.contains("Viêm họng"));
+                assertTrue(text.contains("Bệnh sử:Viêm họng"));
+                assertTrue(text.contains("Quá trình bệnh lý:Viêm họng"));
             }
         }
     }

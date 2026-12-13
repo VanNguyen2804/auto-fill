@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.apache.poi.xwpf.usermodel.IBodyElement;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.apache.poi.xwpf.usermodel.XWPFRun;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
@@ -23,45 +24,26 @@ import org.springframework.web.multipart.MultipartFile;
 
 @Service
 public class DocumentService {
-    public record Field(String name, String label) {}
+    public record Field(String name, String label, String section) {
+        public Field(String name, String label) { this(name, label, ""); }
+    }
     private static final Pattern TOKEN = Pattern.compile("\\{\\{\\s*([a-zA-Z][a-zA-Z0-9_]*)\\s*}}", Pattern.UNICODE_CASE);
-    private static final Map<String, String> LABELS = new LinkedHashMap<>();
+    private static final Pattern SECTION = Pattern.compile("^\\s*([IVXLCDM]+)\\s*[.．:)）-]?\\s+([^:：.]+?)\\s*(?:[:：].*)?$", Pattern.CASE_INSENSITIVE);
+    private static final String SUMMARY_SECTION = "TỔNG KẾT BỆNH ÁN";
+    private static final Pattern HEALTH_CARD = Pattern.compile("(?i)(Số thẻ BHYT)\\s*((?:☐\\s*){15})");
+    private static final Pattern HEALTH_CARD_NUMBER = Pattern.compile("[A-Z]{2}[0-9]{13}");
     private static final Map<String, String> ANCHORS = new LinkedHashMap<>();
     static {
-        String[][] labels = {
-            {"benh_vien","Bệnh viện"},{"khoa","Khoa"},{"so_ngoai_tru","Số ngoại trú"},{"so_luu_tru","Số lưu trữ"},
-            {"ho_ten","Họ và tên"},{"ngay_sinh","Ngày sinh"},{"tuoi","Tuổi"},{"gioi_tinh","Giới tính"},
-            {"nghe_nghiep","Nghề nghiệp"},{"dan_toc","Dân tộc"},{"quoc_tich","Quốc tịch"},
-            {"so_nha","Số nhà"},{"thon_pho","Thôn, phố"},{"xa_phuong","Xã, phường"},{"quan_huyen","Quận, huyện"},
-            {"tinh_thanh","Tỉnh, thành phố"},{"noi_lam_viec","Nơi làm việc"},{"doi_tuong","Đối tượng"},
-            {"bhyt_den_ngay","BHYT đến ngày"},{"so_the_bhyt","Số thẻ BHYT"},{"nguoi_nha","Người nhà cần báo tin"},
-            {"dien_thoai","Điện thoại"},{"thoi_gian_kham","Thời gian khám"},
-            {"chan_doan_gioi_thieu","Chẩn đoán nơi giới thiệu"},{"hinh_thuc_den","Hình thức đến"},
-            {"ly_do_vao_vien","Lý do vào viện"},{"qua_trinh_benh_ly","Quá trình bệnh lý"},
-            {"tien_su_ban_than","Tiền sử bản thân"},{"tien_su_gia_dinh","Tiền sử gia đình"},
-            {"kham_toan_than","Khám toàn thân"},{"kham_cac_bo_phan","Khám các bộ phận"},
-            {"mach","Mạch"},{"nhiet_do","Nhiệt độ"},{"huyet_ap","Huyết áp"},{"nhip_tho","Nhịp thở"},
-            {"can_nang","Cân nặng"},{"tom_tat_can_lam_sang","Tóm tắt cận lâm sàng"},
-            {"chan_doan_ban_dau","Chẩn đoán ban đầu"},{"da_xu_ly","Đã xử lý"},
-            {"chan_doan_ra_vien","Chẩn đoán ra viện"},{"ma_benh","Mã bệnh"},
-            {"dieu_tri_tu_ngay","Điều trị từ ngày"},{"dieu_tri_den_ngay","Điều trị đến ngày"},
-            {"giam_doc","Giám đốc bệnh viện"},{"bac_si_kham","Bác sĩ khám bệnh"},
-            {"dien_bien_lam_sang","Diễn biến lâm sàng"},{"xet_nghiem_chan_doan","Xét nghiệm chẩn đoán"},
-            {"benh_chinh","Bệnh chính"},{"benh_kem_theo","Bệnh kèm theo"},
-            {"phuong_phap_dieu_tri","Phương pháp điều trị"},
-            {"tinh_trang_ra_vien","Tình trạng ra viện"},{"huong_dieu_tri","Hướng điều trị"},
-            {"bac_si_dieu_tri","Bác sĩ điều trị"}
-        };
-        for (String[] pair : labels) LABELS.put(pair[0], pair[1]);
         String[][] anchors = {
             {"benh_vien","Bệnh viện:"},{"khoa","KHOA:"},{"so_ngoai_tru","Số ngoại trú:"},
             {"so_luu_tru","Số lưu trữ:"},{"ho_ten","Họ và tên (In hoa) :"},
             {"nghe_nghiep","Nghề nghiệp:"},{"dan_toc","Dân tộc:"},{"quoc_tich","Ngoại kiều:"},
-            {"so_nha","Số nhà "},{"thon_pho","Thôn, phố"},{"xa_phuong","Xã, phường:"},
+            {"so_nha","Số nhà "},{"duong","Đường:"},{"thon_pho","Thôn, phố"},{"xa_phuong","Xã, phường:"},
             {"quan_huyen","Huyện (Q,Tx)"},{"tinh_thanh","Tỉnh, thành phố"},
             {"noi_lam_viec","Nơi làm việc:"},{"nguoi_nha","Họ tên, địa chỉ người nhà khi cần báo tin:"},
             {"dien_thoai","Điện thoại số :"},{"chan_doan_gioi_thieu","Chẩn đoán của nơi giới thiệu"},
             {"ly_do_vao_vien","LÝ DO VÀO VIỆN :"},{"qua_trinh_benh_ly","Quá trình bệnh lý:"},
+            {"benh_su","Bệnh sử:"},
             {"tien_su_ban_than","Bản thân:"},{"tien_su_gia_dinh","Gia đình :"},
             {"kham_toan_than","Toàn thân:"},{"kham_cac_bo_phan","Các bộ phận :"},
             {"mach","Mạch"},{"nhiet_do","Nhiệt độ"},{"nhip_tho","Nhịp thở"},
@@ -90,27 +72,66 @@ public class DocumentService {
     }
 
     public List<Field> fields(XWPFDocument document) {
-        Set<String> names = new LinkedHashSet<>();
-        for (XWPFParagraph paragraph : paragraphs(document)) {
-            Matcher matcher = TOKEN.matcher(paragraph.getText());
-            while (matcher.find()) names.add(matcher.group(1));
+        Map<String, Field> labels = new LinkedHashMap<>();
+        String section = "";
+        for (XWPFParagraph paragraph : bodyParagraphs(document)) {
+            String line = paragraph.getText();
+            Matcher heading = SECTION.matcher(line);
+            if (heading.matches()) {
+                section = heading.group(1).toUpperCase() + ". " + heading.group(2).trim();
+            } else if (line.trim().equalsIgnoreCase(SUMMARY_SECTION)) {
+                section = line.trim();
+            }
+            Matcher matcher = TOKEN.matcher(line);
+            while (matcher.find()) labels.putIfAbsent(matcher.group(1),
+                new Field(matcher.group(1), labelBeforeToken(line, matcher.start(), matcher.group(1)), section));
         }
-        if (names.isEmpty()) {
-            List<String> lines = paragraphs(document).stream().map(XWPFParagraph::getText).toList();
-            ANCHORS.forEach((name, anchor) -> {
-                if (lines.stream().anyMatch(line -> Pattern.compile(Pattern.quote(anchor) + "\\.{3,}").matcher(line).find()))
-                    names.add(name);
-            });
-            if (lines.stream().anyMatch(line -> line.contains("Sinh ngày:"))) names.add("ngay_sinh");
-            if (lines.stream().anyMatch(line -> line.contains("Tuổi:"))) names.add("tuoi");
-            if (lines.stream().anyMatch(line -> line.contains("Nam ☐") || line.contains("Nữ ☐"))) names.add("gioi_tinh");
-            if (lines.stream().anyMatch(line -> line.contains("Huyết áp"))) names.add("huyet_ap");
-            if (lines.stream().anyMatch(line -> line.contains("Điều trị ngoại trú từ ngày"))) {
-                names.add("dieu_tri_tu_ngay");
-                names.add("dieu_tri_den_ngay");
+        if (labels.isEmpty()) {
+            section = "";
+            for (XWPFParagraph paragraph : bodyParagraphs(document)) {
+                String line = paragraph.getText();
+                Matcher heading = SECTION.matcher(line);
+                if (heading.matches()) {
+                    section = heading.group(1).toUpperCase() + ". " + heading.group(2).trim();
+                } else if (line.trim().equalsIgnoreCase(SUMMARY_SECTION)) {
+                    section = line.trim();
+                }
+                Matcher dotted = Pattern.compile("([^:;\\n\\t.]{2,}?)\\s*[:：]\\s*\\.{3,}").matcher(line);
+                while (dotted.find()) {
+                    String label = cleanLabel(dotted.group(1).replaceFirst("^\\s*[IVXLCDM]+\\s*[.．:)）-]?\\s+", ""));
+                    String name = ANCHORS.entrySet().stream()
+                        .filter(entry -> cleanLabel(entry.getValue()).equalsIgnoreCase(label))
+                        .map(Map.Entry::getKey).findFirst().orElse(PatientParser.key(label));
+                    if (!name.isBlank()) labels.putIfAbsent(name, new Field(name, label, section));
+                }
+                Matcher healthCard = HEALTH_CARD.matcher(line);
+                if (healthCard.find()) labels.putIfAbsent("so_the_bhyt",
+                    new Field("so_the_bhyt", healthCard.group(1), section));
             }
         }
-        return names.stream().map(name -> new Field(name, LABELS.getOrDefault(name, name))).toList();
+        return List.copyOf(labels.values());
+    }
+
+    private List<XWPFParagraph> bodyParagraphs(XWPFDocument document) {
+        List<XWPFParagraph> result = new ArrayList<>();
+        for (IBodyElement element : document.getBodyElements()) {
+            if (element instanceof XWPFParagraph paragraph) result.add(paragraph);
+            else if (element instanceof XWPFTable table)
+                for (XWPFTableRow row : table.getRows())
+                    for (XWPFTableCell cell : row.getTableCells()) result.addAll(cell.getParagraphs());
+        }
+        return result;
+    }
+
+    private String labelBeforeToken(String line, int tokenStart, String name) {
+        String before = line.substring(0, tokenStart);
+        int boundary = Math.max(before.lastIndexOf(';'), Math.max(before.lastIndexOf('\n'), before.lastIndexOf('\t')));
+        String label = cleanLabel(before.substring(boundary + 1));
+        return label.isBlank() ? name : label;
+    }
+
+    private String cleanLabel(String label) {
+        return label.trim().replaceFirst("[\\s:：]+$", "").trim();
     }
 
     public boolean hasPlaceholders(XWPFDocument document) {
@@ -146,7 +167,7 @@ public class DocumentService {
             String value = values.get(entry.getKey());
             if (value == null || value.isBlank()) continue;
             String anchor = entry.getValue();
-            text = text.replaceFirst(Pattern.quote(anchor) + "\\.{3,}", Matcher.quoteReplacement(anchor + value));
+            text = text.replaceFirst(Pattern.quote(anchor) + "\\s*\\.{3,}", Matcher.quoteReplacement(anchor + value));
         }
         text = fillPattern(text, "(Sinh ngày:)\\s*(?:☐\\s*){8}", values.get("ngay_sinh"));
         text = fillPattern(text, "(Tuổi:)\\s*(?:☐\\s*){2}", values.get("tuoi"));
@@ -156,7 +177,27 @@ public class DocumentService {
         String gender = PatientParser.key(values.getOrDefault("gioi_tinh", ""));
         if (gender.equals("nam")) text = text.replace("Nam ☐", "Nam ☒");
         if (gender.equals("nu")) text = text.replace("Nữ ☐", "Nữ ☒");
-        return text;
+        String card = values.getOrDefault("so_the_bhyt", "").replaceAll("[\\s-]+", "").toUpperCase();
+        if (HEALTH_CARD_NUMBER.matcher(card).matches()) {
+            Matcher boxes = HEALTH_CARD.matcher(text);
+            if (boxes.find()) {
+                StringBuilder numbered = new StringBuilder(boxes.group(1)).append(' ');
+                for (int i = 0; i < card.length(); i++) {
+                    if (i > 0) numbered.append(' ');
+                    numbered.append(card.charAt(i));
+                }
+                text = boxes.replaceFirst(Matcher.quoteReplacement(numbered.toString()));
+            }
+        }
+        Matcher dotted = Pattern.compile("([^:;\\n\\t.]{2,}?)\\s*[:：]\\s*\\.{3,}").matcher(text);
+        StringBuffer filled = new StringBuffer();
+        while (dotted.find()) {
+            String value = values.get(PatientParser.key(cleanLabel(dotted.group(1))));
+            dotted.appendReplacement(filled, Matcher.quoteReplacement(value == null || value.isBlank()
+                ? dotted.group() : dotted.group().substring(0, dotted.group().indexOf("..." )).stripTrailing() + value));
+        }
+        dotted.appendTail(filled);
+        return filled.toString();
     }
 
     private String fillPattern(String text, String regex, String value) {

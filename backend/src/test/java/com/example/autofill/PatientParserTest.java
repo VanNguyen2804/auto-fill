@@ -37,14 +37,51 @@ class PatientParserTest {
         assertEquals("Nguyễn Văn Mẫu", row.get("ho_ten"));
         assertEquals("Nguyễn Văn Mẫu", row.get("benh_nhan"));
         assertEquals("HSBA-001", row.get("so_luu_tru"));
-        assertEquals("Số 01", row.get("thon_pho"));
+        assertEquals("01", row.get("so_nha"));
+        assertEquals("Việt Nam", row.get("quoc_tich"));
         assertEquals("Xã Mẫu", row.get("xa_phuong"));
         assertEquals("Thành Phố Mẫu", row.get("tinh_thanh"));
-        assertEquals(List.of("dia_chi", "thon_pho", "xa_phuong", "tinh_thanh"),
+        assertEquals(List.of("dia_chi", "so_nha", "duong", "thon_pho", "xa_phuong", "quan_huyen", "tinh_thanh"),
             parsed.columns().get(5).mappedNames());
         assertEquals("10/12/2026", row.get("thoi_gian_kham"));
         assertEquals("TEST-BHYT-001", row.get("so_the_bhyt"));
         assertEquals("J02.9", row.get("ma_benh"));
+        assertEquals("Viêm họng", row.get("qua_trinh_benh_ly"));
+        assertEquals("Viêm họng", row.get("benh_su"));
+        assertEquals(List.of("chan_doan", "chan_doan_ban_dau", "qua_trinh_benh_ly", "benh_su"),
+            parsed.columns().get(9).mappedNames());
         assertEquals("Theo dõi", row.get("huong_dieu_tri"));
+    }
+
+    @Test
+    void keepsHistoryProvidedSeparatelyFromDiagnosis() throws Exception {
+        var file = new MockMultipartFile("file", "patients.json", "application/json",
+            "{\"Chẩn đoán\":\"Viêm họng\",\"Quá trình bệnh lý\":\"Đau họng hai ngày\",\"Bệnh sử\":\"Sốt từ hôm qua\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        var row = new PatientParser(new ObjectMapper()).parseWithColumns(file).rows().get(0);
+        assertEquals("Viêm họng", row.get("chan_doan_ban_dau"));
+        assertEquals("Đau họng hai ngày", row.get("qua_trinh_benh_ly"));
+        assertEquals("Sốt từ hôm qua", row.get("benh_su"));
+    }
+
+    @Test
+    void splitsHouseNumberAndStreetFromAddress() throws Exception {
+        var file = new MockMultipartFile("file", "patients.json", "application/json",
+            "{\"Địa chỉ\":\"18A Lương Đình Của, Xã Dầu Tiếng\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        var row = new PatientParser(new ObjectMapper()).parseWithColumns(file).rows().get(0);
+        assertEquals("18A", row.get("so_nha"));
+        assertEquals("Lương Đình Của", row.get("duong"));
+        assertEquals("Lương Đình Của", row.get("thon_pho"));
+        assertEquals("Xã Dầu Tiếng", row.get("xa_phuong"));
+        assertEquals("Việt Nam", row.get("quoc_tich"));
+    }
+
+    @Test
+    void preservesExplicitHouseNumberStreetAndNationality() throws Exception {
+        var file = new MockMultipartFile("file", "patients.json", "application/json",
+            "{\"Địa chỉ\":\"18A Lương Đình Của, Xã Dầu Tiếng\",\"Số nhà\":\"20\",\"Đường\":\"Đường khác\",\"Quốc tịch\":\"Hoa Kỳ\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        var row = new PatientParser(new ObjectMapper()).parseWithColumns(file).rows().get(0);
+        assertEquals("20", row.get("so_nha"));
+        assertEquals("Đường khác", row.get("duong"));
+        assertEquals("Hoa Kỳ", row.get("quoc_tich"));
     }
 }

@@ -4,7 +4,7 @@ import { Component, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 
-interface Field { name: string; label: string; }
+interface Field { name: string; label: string; section: string; }
 interface SourceColumn extends Field { mappedNames: string[]; }
 interface StoredDocument { id: number; fileName: string; version: number; createdAt: string; }
 interface DocumentDetail extends StoredDocument { fields: Field[]; fieldCount: number; mode: string; }
@@ -87,7 +87,8 @@ export class AppComponent implements OnInit {
 
   selectPatient(): void {
     const row = this.rows[this.selected] ?? {};
-    this.values = Object.fromEntries((this.detail?.fields ?? []).map(field => [field.name, row[field.name] ?? '']));
+    this.values = Object.fromEntries((this.detail?.fields ?? []).map(field =>
+      [field.name, row[field.name] || (field.name === 'quoc_tich' ? 'Việt Nam' : '')]));
   }
 
   sourceValue(field: Field): string { return this.rows[this.selected]?.[field.name] ?? ''; }
@@ -101,7 +102,13 @@ export class AppComponent implements OnInit {
     const source = this.sourceValue(field).trim();
     const current = (this.values[field.name] ?? '').trim();
     if (!current) return source ? 'Đã xóa' : 'Thiếu dữ liệu';
+    if (field.name === 'quoc_tich' && !source && current === 'Việt Nam') return 'Mặc định';
     return current === source ? 'Từ danh sách' : 'Đã chỉnh sửa';
+  }
+
+  invalidBhyt(value: string | undefined): boolean {
+    if (!value?.trim()) return false;
+    return !/^[A-Z]{2}[0-9]{13}$/.test(value.replace(/[\s-]+/g, '').toUpperCase());
   }
 
   get filledCount(): number {
@@ -121,6 +128,16 @@ export class AppComponent implements OnInit {
       const rank = (field: Field): number => field.name === 'ho_ten' ? 0 : this.values[field.name]?.trim() ? 1 : 2;
       return rank(left) - rank(right);
     });
+  }
+
+  get fieldSections(): {title: string; fields: Field[]}[] {
+    const groups = new Map<string, Field[]>();
+    for (const field of this.detail?.fields ?? []) {
+      const title = field.section || 'Các trường khác';
+      if (!groups.has(title)) groups.set(title, []);
+      groups.get(title)!.push(field);
+    }
+    return [...groups].map(([title, fields]) => ({title, fields}));
   }
 
   trackField(_index: number, field: Field): string { return field.name; }
@@ -147,6 +164,30 @@ export class AppComponent implements OnInit {
       link.click();
       setTimeout(() => { link.remove(); URL.revokeObjectURL(url); }, 60000);
       this.status = 'Đã tạo file. Hãy mở Word để kiểm tra trước khi sử dụng.';
+    } catch (error) { await this.showError(error); }
+    finally { this.busy = false; }
+  }
+
+  async downloadZip(): Promise<void> {
+    if (!this.documentId || !this.rows.length) return;
+    this.busy = true;
+    this.status = 'Đang tạo file ZIP cho toàn bộ danh sách...';
+    try {
+      const form = new FormData();
+      form.append('documentId', String(this.documentId));
+      form.append('rows', JSON.stringify(this.rows.map((row, index) => index === this.selected
+        ? {...row, ...this.values} : row)));
+      const response = await firstValueFrom(this.http.post('/api/generate/zip', form, {responseType: 'blob'}));
+      if (!response.size) throw new Error('File ZIP trả về rỗng.');
+      const url = URL.createObjectURL(response);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'Benh_an_danh_sach.zip';
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      setTimeout(() => { link.remove(); URL.revokeObjectURL(url); }, 60000);
+      this.status = `Đã tạo ZIP gồm ${this.rows.length} file Word.`;
     } catch (error) { await this.showError(error); }
     finally { this.busy = false; }
   }

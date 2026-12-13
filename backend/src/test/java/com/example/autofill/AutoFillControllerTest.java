@@ -9,12 +9,50 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.zip.ZipInputStream;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 class AutoFillControllerTest {
+    @Test
+    void downloadsZipWithOneFilledDocumentPerRow() throws Exception {
+        byte[] template;
+        try (XWPFDocument document = new XWPFDocument(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            document.createParagraph().createRun().setText("Name: {{ho_ten}}");
+            document.write(output);
+            template = output.toByteArray();
+        }
+        DocumentRepository repository = mock(DocumentRepository.class);
+        when(repository.find(7)).thenReturn(new DocumentRepository.StoredDocument(
+            7, "template.docx", 1, Instant.now(), template));
+        ObjectMapper mapper = new ObjectMapper();
+        var mvc = MockMvcBuilders.standaloneSetup(
+            new AutoFillController(new PatientParser(mapper), new DocumentService(), repository, mapper)).build();
+        var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+            .multipart("/api/generate/zip").param("documentId", "7")
+            .param("rows", "[{\"ho_ten\":\"Alice\"},{\"ho_ten\":\"Bob\"}]"))
+            .andReturn().getResponse();
+        assertEquals(200, response.getStatus());
+        assertEquals("application/zip", response.getContentType());
+        List<String> names = new ArrayList<>();
+        List<String> contents = new ArrayList<>();
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(response.getContentAsByteArray()))) {
+            java.util.zip.ZipEntry entry;
+            while ((entry = zip.getNextEntry()) != null) {
+                names.add(entry.getName());
+                try (XWPFDocument document = new XWPFDocument(new ByteArrayInputStream(zip.readAllBytes()))) {
+                    contents.add(document.getParagraphs().get(0).getText());
+                }
+            }
+        }
+        assertEquals(List.of("Benh_an_1_Alice.docx", "Benh_an_2_Bob.docx"), names);
+        assertEquals(List.of("Name: Alice", "Name: Bob"), contents);
+    }
+
     @Test
     void downloadsFilledDocxFromSavedVersion() throws Exception {
         byte[] template;

@@ -30,3 +30,4 @@ td input { margin: 0; }
 small { display: block; font-weight: 400; color: #607788; }
 .state { white-space: nowrap; color: #12608a; }
 .state.missing { color: #a03920; }
+.info-icon { display: inline-flex; align-items: center; justify-content: center; margin-left: 6px; width: 17px; height: 17px; border-radius: 50%; background: #a03920; color: white; font-size: 12px; font-weight: 700; cursor: help; }

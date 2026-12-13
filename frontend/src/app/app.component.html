@@ -31,6 +31,7 @@
 
   <div class="download-bar">
     <button type="button" [disabled]="busy || !documentId" (click)="download()">Tải bệnh án .docx</button>
+    <button type="button" [disabled]="busy || !documentId || !rows.length" (click)="downloadZip()">Tải cả danh sách .zip ({{rows.length}} file Word)</button>
     <p class="status" role="status">{{status}}</p>
   </div>
 
@@ -57,12 +58,17 @@
     <div class="table-wrap">
       <table>
         <thead><tr><th>Trường</th><th>Từ danh sách</th><th>Giá trị sẽ điền</th><th>Trạng thái</th></tr></thead>
-        <tbody>
-          <tr *ngFor="let field of sortedFields; trackBy: trackField">
+        <tbody *ngFor="let section of fieldSections">
+          <tr><th colspan="4" scope="colgroup">{{section.title}}</th></tr>
+          <tr *ngFor="let field of section.fields; trackBy: trackField">
             <th scope="row">{{field.label}}<small>{{field.name}}</small></th>
             <td>{{sourceValue(field) || '—'}}</td>
             <td><input [attr.aria-label]="'Giá trị ' + field.label" [(ngModel)]="values[field.name]" autocomplete="off"></td>
-            <td><span class="state" [class.missing]="!values[field.name]">{{fieldStatus(field)}}</span></td>
+            <td><span class="state" [class.missing]="!values[field.name]">{{fieldStatus(field)}}</span>
+              <span *ngIf="field.name === 'so_the_bhyt' && invalidBhyt(values[field.name])"
+                    class="info-icon" tabindex="0" role="img" aria-label="Số BHYT không đúng"
+                    title="Số BHYT không đúng">i</span>
+            </td>
           </tr>
         </tbody>
       </table>

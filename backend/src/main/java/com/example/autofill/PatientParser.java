@@ -11,6 +11,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.StreamSupport;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
@@ -36,6 +38,9 @@ public class PatientParser {
         Map.entry("so_dien_thoai", "dien_thoai"), Map.entry("sdt", "dien_thoai"),
         Map.entry("chan_doan", "chan_doan_ban_dau"), Map.entry("bhyt", "so_the_bhyt"),
         Map.entry("gioi", "gioi_tinh"));
+    private static final Pattern HOUSE_NUMBER = Pattern.compile(
+        "^(?:Số(?:\\s+nhà)?\\s+)?(\\d+[\\p{L}]?(?:[/.-]\\d+[\\p{L}]?)*)\\s*(.*)$",
+        Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     public PatientParser(ObjectMapper mapper) { this.mapper = mapper; }
 
@@ -105,7 +110,13 @@ public class PatientParser {
             ALIASES.forEach((source, target) -> {
                 if (row.containsKey(source) && !row.containsKey(target)) row.put(target, row.get(source));
             });
+            String diagnosis = row.get("chan_doan_ban_dau");
+            if (diagnosis != null && !diagnosis.isBlank()) {
+                if (row.getOrDefault("qua_trinh_benh_ly", "").isBlank()) row.put("qua_trinh_benh_ly", diagnosis);
+                if (row.getOrDefault("benh_su", "").isBlank()) row.put("benh_su", diagnosis);
+            }
             splitAddress(row);
+            putIfBlank(row, "quoc_tich", "Việt Nam");
         }
         return new ParsedPatients(result, labels.entrySet().stream()
             .map(entry -> new Column(entry.getKey(), entry.getValue(), mappedNames(entry.getKey()))).toList());
@@ -113,7 +124,9 @@ public class PatientParser {
 
     private static List<String> mappedNames(String source) {
         if (source.equals("dia_chi"))
-            return List.of("dia_chi", "thon_pho", "xa_phuong", "tinh_thanh");
+            return List.of("dia_chi", "so_nha", "duong", "thon_pho", "xa_phuong", "quan_huyen", "tinh_thanh");
+        if (source.equals("chan_doan") || source.equals("chan_doan_ban_dau"))
+            return List.of(source, "chan_doan_ban_dau", "qua_trinh_benh_ly", "benh_su");
         String alias = ALIASES.get(source);
         return alias == null ? List.of(source) : List.of(source, alias);
     }
@@ -121,17 +134,34 @@ public class PatientParser {
     private static void splitAddress(Map<String, String> row) {
         String address = row.get("dia_chi");
         if (address == null || address.isBlank()) return;
-        List<String> otherParts = new ArrayList<>();
+        List<String> streetParts = new ArrayList<>();
         for (String rawPart : address.split(",")) {
             String part = rawPart.trim();
             if (part.isEmpty()) continue;
             String normalized = key(part);
             if (normalized.startsWith("xa_") || normalized.startsWith("phuong_"))
-                row.putIfAbsent("xa_phuong", part);
+                putIfBlank(row, "xa_phuong", part);
+            else if (normalized.startsWith("quan_") || normalized.startsWith("huyen_") || normalized.startsWith("thi_xa_"))
+                putIfBlank(row, "quan_huyen", part);
             else if (normalized.startsWith("thanh_pho_") || normalized.startsWith("tinh_"))
-                row.putIfAbsent("tinh_thanh", part);
-            else otherParts.add(part);
+                putIfBlank(row, "tinh_thanh", part);
+            else streetParts.add(part);
         }
-        if (!otherParts.isEmpty()) row.putIfAbsent("thon_pho", String.join(", ", otherParts));
+        if (streetParts.isEmpty()) return;
+        Matcher house = HOUSE_NUMBER.matcher(streetParts.get(0));
+        if (house.matches()) {
+            putIfBlank(row, "so_nha", house.group(1));
+            if (house.group(2).isBlank()) streetParts.remove(0);
+            else streetParts.set(0, house.group(2).trim());
+        }
+        if (!streetParts.isEmpty()) {
+            String street = String.join(", ", streetParts);
+            putIfBlank(row, "duong", street);
+            putIfBlank(row, "thon_pho", street);
+        }
+    }
+
+    private static void putIfBlank(Map<String, String> row, String name, String value) {
+        if (row.getOrDefault(name, "").isBlank()) row.put(name, value);
     }
 }

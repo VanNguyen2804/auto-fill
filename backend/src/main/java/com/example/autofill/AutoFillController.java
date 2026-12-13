@@ -2,9 +2,12 @@ package com.example.autofill;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -91,6 +94,34 @@ public class AutoFillController {
         return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
             .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
             .body(bytes);
+    }
+
+    @PostMapping(value = "/api/generate/zip", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<byte[]> generateZip(@RequestParam("documentId") long documentId,
+                                               @RequestParam("rows") String rowsJson) throws Exception {
+        List<Map<String, String>> rows = mapper.readValue(rowsJson, new TypeReference<>() {});
+        if (rows == null || rows.isEmpty()) throw new IllegalArgumentException("Danh sách không có dữ liệu");
+        byte[] template = repository.find(documentId).content();
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(output)) {
+            for (int i = 0; i < rows.size(); i++) {
+                Map<String, String> values = rows.get(i);
+                if (values == null) throw new IllegalArgumentException("Dòng " + (i + 1) + " không hợp lệ");
+                String name = values.getOrDefault("ho_ten", "benh_nhan")
+                    .replaceAll("[^\\p{L}\\p{N}_-]+", "_").replaceAll("^_+|_+$", "");
+                if (name.isBlank()) name = "benh_nhan";
+                zip.putNextEntry(new ZipEntry("Benh_an_" + (i + 1) + "_" + name + ".docx"));
+                try (XWPFDocument document = documents.open(template)) {
+                    zip.write(documents.generate(document, values));
+                }
+                zip.closeEntry();
+            }
+        }
+        return ResponseEntity.ok()
+            .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                .filename("Benh_an_danh_sach.zip", StandardCharsets.UTF_8).build().toString())
+            .contentType(MediaType.parseMediaType("application/zip"))
+            .body(output.toByteArray());
     }
 
     @ExceptionHandler({IllegalArgumentException.class, java.io.IOException.class})
