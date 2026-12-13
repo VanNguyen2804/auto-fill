@@ -86,7 +86,7 @@ public class DocumentService {
             while (matcher.find()) labels.putIfAbsent(matcher.group(1),
                 new Field(matcher.group(1), labelBeforeToken(line, matcher.start(), matcher.group(1)), section));
         }
-        if (labels.isEmpty()) {
+        {
             section = "";
             for (XWPFParagraph paragraph : bodyParagraphs(document)) {
                 String line = paragraph.getText();
@@ -99,9 +99,7 @@ public class DocumentService {
                 Matcher dotted = Pattern.compile("([^:;\\n\\t.]{2,}?)\\s*[:：]\\s*\\.{3,}").matcher(line);
                 while (dotted.find()) {
                     String label = cleanLabel(dotted.group(1).replaceFirst("^\\s*[IVXLCDM]+\\s*[.．:)）-]?\\s+", ""));
-                    String name = ANCHORS.entrySet().stream()
-                        .filter(entry -> cleanLabel(entry.getValue()).equalsIgnoreCase(label))
-                        .map(Map.Entry::getKey).findFirst().orElse(PatientParser.key(label));
+                    String name = fieldName(label);
                     if (!name.isBlank()) labels.putIfAbsent(name, new Field(name, label, section));
                 }
                 Matcher healthCard = HEALTH_CARD.matcher(line);
@@ -120,6 +118,8 @@ public class DocumentService {
                 for (XWPFTableRow row : table.getRows())
                     for (XWPFTableCell cell : row.getTableCells()) result.addAll(cell.getParagraphs());
         }
+        document.getHeaderList().forEach(header -> result.addAll(header.getParagraphs()));
+        document.getFooterList().forEach(footer -> result.addAll(footer.getParagraphs()));
         return result;
     }
 
@@ -134,6 +134,14 @@ public class DocumentService {
         return label.trim().replaceFirst("[\\s:：]+$", "").trim();
     }
 
+    private String fieldName(String label) {
+        String compact = PatientParser.key(label).replace("_", "");
+        for (var entry : ANCHORS.entrySet()) {
+            if (PatientParser.key(entry.getValue()).replace("_", "").equals(compact)) return entry.getKey();
+        }
+        return PatientParser.key(label);
+    }
+
     public boolean hasPlaceholders(XWPFDocument document) {
         return paragraphs(document).stream().anyMatch(p -> TOKEN.matcher(p.getText()).find());
     }
@@ -141,10 +149,9 @@ public class DocumentService {
     public byte[] generate(XWPFDocument document, Map<String, String> input) throws Exception {
         Map<String, String> values = new LinkedHashMap<>();
         input.forEach((k, v) -> values.put(PatientParser.key(k), v == null ? "" : v.trim()));
-        boolean placeholders = hasPlaceholders(document);
         for (XWPFParagraph paragraph : paragraphs(document)) {
             String before = paragraph.getText();
-            String after = placeholders ? replaceTokens(before, values) : fillOriginal(before, values);
+            String after = replaceTokens(fillOriginal(before, values), values);
             if (!before.equals(after)) replaceParagraph(paragraph, after);
         }
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
@@ -167,7 +174,9 @@ public class DocumentService {
             String value = values.get(entry.getKey());
             if (value == null || value.isBlank()) continue;
             String anchor = entry.getValue();
-            text = text.replaceFirst(Pattern.quote(anchor) + "\\s*\\.{3,}", Matcher.quoteReplacement(anchor + value));
+            String flexibleAnchor = Arrays.stream(anchor.trim().split("\\s+"))
+                .map(Pattern::quote).reduce((left, right) -> left + "\\s*" + right).orElse("");
+            text = text.replaceFirst(flexibleAnchor + "\\s*\\.{3,}", Matcher.quoteReplacement(anchor + value));
         }
         text = fillPattern(text, "(Sinh ngày:)\\s*(?:☐\\s*){8}", values.get("ngay_sinh"));
         text = fillPattern(text, "(Tuổi:)\\s*(?:☐\\s*){2}", values.get("tuoi"));
@@ -192,7 +201,7 @@ public class DocumentService {
         Matcher dotted = Pattern.compile("([^:;\\n\\t.]{2,}?)\\s*[:：]\\s*\\.{3,}").matcher(text);
         StringBuffer filled = new StringBuffer();
         while (dotted.find()) {
-            String value = values.get(PatientParser.key(cleanLabel(dotted.group(1))));
+            String value = values.get(fieldName(cleanLabel(dotted.group(1))));
             dotted.appendReplacement(filled, Matcher.quoteReplacement(value == null || value.isBlank()
                 ? dotted.group() : dotted.group().substring(0, dotted.group().indexOf("..." )).stripTrailing() + value));
         }

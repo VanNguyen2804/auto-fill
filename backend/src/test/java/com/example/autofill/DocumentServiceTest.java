@@ -133,4 +133,39 @@ class DocumentServiceTest {
             }
         }
     }
+
+    @Test
+    void mapsCompactLabelsInUploadedTemplateToPatientFields() throws Exception {
+        try (XWPFDocument document = new XWPFDocument()) {
+            document.createParagraph().createRun().setText("Nghềnghiệp:........ Dântộc:........ Ngoạikiều:........");
+            document.createParagraph().createRun().setText("Quátrìnhbệnhlý:........");
+            var fields = service.fields(document);
+            assertEquals(java.util.List.of("nghe_nghiep", "dan_toc", "quoc_tich", "qua_trinh_benh_ly"),
+                fields.stream().map(DocumentService.Field::name).toList());
+            byte[] result = service.generate(document, Map.of("nghe_nghiep", "Bác sĩ", "dan_toc", "Kinh",
+                "quoc_tich", "Việt Nam", "qua_trinh_benh_ly", "Đau họng"));
+            try (XWPFDocument filled = service.open(result)) {
+                String text = filled.getParagraphs().stream().map(p -> p.getText()).reduce("", String::concat);
+                assertTrue(text.contains("Bác sĩ"));
+                assertTrue(text.contains("Kinh"));
+                assertTrue(text.contains("Việt Nam"));
+                assertTrue(text.contains("Đau họng"));
+            }
+        }
+    }
+
+    @Test
+    void fillsMixedTokenAndDottedFields() throws Exception {
+        try (XWPFDocument document = new XWPFDocument()) {
+            document.createParagraph().createRun().setText("Họ tên: {{ho_ten}}");
+            document.createParagraph().createRun().setText("Nghềnghiệp:........");
+            assertEquals(java.util.List.of("ho_ten", "nghe_nghiep"),
+                service.fields(document).stream().map(DocumentService.Field::name).toList());
+            byte[] result = service.generate(document, Map.of("ho_ten", "Nguyễn Văn A", "nghe_nghiep", "Bác sĩ"));
+            try (XWPFDocument filled = service.open(result)) {
+                assertEquals("Họ tên: Nguyễn Văn A", filled.getParagraphs().get(0).getText());
+                assertTrue(filled.getParagraphs().get(1).getText().contains("Bác sĩ"));
+            }
+        }
+    }
 }
