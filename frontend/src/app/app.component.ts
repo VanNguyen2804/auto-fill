@@ -129,12 +129,27 @@ export class AppComponent implements OnInit {
       this.patientPage.set(page);
     }
     const row = this.rows()[this.selected()] ?? {};
-    this.values.set(Object.fromEntries((this.detail()?.fields ?? []).map(field =>
-      [field.name, row[field.name] || (field.name === 'quoc_tich' ? 'Việt Nam' : '')])));
+    const values = Object.fromEntries((this.detail()?.fields ?? []).map(field =>
+      [field.name, row[field.name] || (field.name === 'quoc_tich' ? 'Việt Nam' : '')]));
+    const age = this.ageFromBirth(values['ngay_sinh']);
+    if (age && this.detail()?.fields.some(field => field.name === 'tuoi')) values['tuoi'] = age;
+    this.values.set(values);
   }
 
   updateValue(name: string, value: string): void {
-    this.values.update(current => ({...current, [name]: value}));
+    this.values.update(current => {
+      const updated = {...current, [name]: value};
+      if (name === 'ngay_sinh' && this.detail()?.fields.some(field => field.name === 'tuoi'))
+        updated['tuoi'] = this.ageFromBirth(value);
+      return updated;
+    });
+  }
+
+  private ageFromBirth(value: string | undefined): string {
+    const years = value?.match(/\b(?:19|20)\d{2}\b/g);
+    if (!years?.length) return '';
+    const age = new Date().getFullYear() - Number(years[years.length - 1]);
+    return age >= 0 && age <= 125 ? String(age) : '';
   }
 
   changePatientPage(page: number): void {
@@ -158,11 +173,6 @@ export class AppComponent implements OnInit {
     if (!current) return source ? 'Đã xóa' : 'Thiếu dữ liệu';
     if (field.name === 'quoc_tich' && !source && current === 'Việt Nam') return 'Mặc định';
     return current === source ? 'Từ danh sách' : 'Đã chỉnh sửa';
-  }
-
-  invalidBhyt(value: string | undefined): boolean {
-    if (!value?.trim()) return false;
-    return !/^[A-Z]{2}[0-9]{13}$/.test(value.replace(/[\s-]+/g, '').toUpperCase());
   }
 
   trackField(_index: number, field: Field): string { return field.name; }

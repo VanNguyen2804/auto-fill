@@ -51,7 +51,7 @@ class DocumentServiceTest {
     }
 
     @Test
-    void fillsHealthCardCharactersIntoFifteenBoxesOnlyWhenValid() throws Exception {
+    void fillsHealthCardCharactersWithoutFormatValidation() throws Exception {
         byte[] template;
         try (XWPFDocument document = new XWPFDocument(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             document.createParagraph().createRun().setText("I. HÀNH CHÍNH :");
@@ -67,7 +67,7 @@ class DocumentServiceTest {
         }
         try (XWPFDocument document = service.open(template);
              XWPFDocument filled = service.open(service.generate(document, Map.of("so_the_bhyt", "invalid")))) {
-            assertTrue(filled.getParagraphs().get(1).getText().contains("☐ ☐ ☐"));
+            assertTrue(filled.getParagraphs().get(1).getText().contains("i n v a l i d"));
         }
     }
 
@@ -215,6 +215,23 @@ class DocumentServiceTest {
             byte[] result = service.generate(document, Map.of("ho_ten", "Nguyễn Văn A"));
             try (XWPFDocument filled = service.open(result)) {
                 assertEquals("Họ và tên (In hoa): Nguyễn Văn A", filled.getParagraphs().get(0).getText());
+            }
+        }
+    }
+
+    @Test
+    void placesYearInLastFourBirthBoxesAndDerivesAge() throws Exception {
+        int year = java.time.Year.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).getValue() - 30;
+        try (XWPFDocument document = new XWPFDocument()) {
+            document.createParagraph().createRun().setText("Tuổi");
+            document.createParagraph().createRun().setText("Sinh ngày: ☐ ☐ ☐ ☐ ☐ ☐ ☐ ☐");
+            document.createParagraph().createRun().setText("Số thẻ BHYT");
+            byte[] result = service.generate(document, Map.of("ngay_sinh", Integer.toString(year), "so_the_bhyt", "ABC-123"));
+            try (XWPFDocument filled = service.open(result)) {
+                assertEquals("Tuổi 30", filled.getParagraphs().get(0).getText());
+                assertTrue(filled.getParagraphs().get(1).getText().contains("☐ ☐ ☐ ☐"));
+                assertTrue(filled.getParagraphs().get(1).getText().replace(" ", "").contains(Integer.toString(year)));
+                assertEquals("Số thẻ BHYT ABC-123", filled.getParagraphs().get(2).getText());
             }
         }
     }

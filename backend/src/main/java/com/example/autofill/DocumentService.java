@@ -3,6 +3,8 @@ package com.example.autofill;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.time.Year;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -32,12 +34,13 @@ public class DocumentService {
     private static final Pattern SECTION = Pattern.compile("^\\s*([IVXLCDM]+)\\s*[.．:)）-]?\\s+([^:：.]+?)\\s*(?:[:：].*)?$", Pattern.CASE_INSENSITIVE);
     private static final String SUMMARY_SECTION = "TỔNG KẾT BỆNH ÁN";
     private static final Pattern HEALTH_CARD = Pattern.compile("(?i)(Số thẻ BHYT)\\s*((?:☐\\s*){15})");
-    private static final Pattern HEALTH_CARD_NUMBER = Pattern.compile("[A-Z]{2}[0-9]{13}");
+    private static final Pattern BIRTH_YEAR = Pattern.compile("(?<!\\d)(?:19|20)\\d{2}(?!\\d)");
     private static final Map<String, String> ANCHORS = new LinkedHashMap<>();
     static {
         String[][] anchors = {
             {"ma_benh_nhan","MÃ BN:"},{"ngay_sinh","Sinh ngày:"},{"gioi_tinh","Giới:"},
             {"tuoi","Tuổi"},{"thoi_gian_kham","Đến khám bệnh lúc:"},
+            {"so_the_bhyt","Số thẻ BHYT"},
             {"benh_vien","Bệnh viện:"},{"khoa","KHOA:"},{"so_ngoai_tru","Số ngoại trú:"},
             {"so_luu_tru","Số lưu trữ:"},{"ho_ten","Họ và tên (In hoa) :"},
             {"nghe_nghiep","Nghề nghiệp:"},{"dan_toc","Dân tộc:"},{"quoc_tich","Ngoại kiều:"},
@@ -171,6 +174,13 @@ public class DocumentService {
     public byte[] generate(XWPFDocument document, Map<String, String> input) throws Exception {
         Map<String, String> values = new LinkedHashMap<>();
         input.forEach((k, v) -> values.put(PatientParser.key(k), v == null ? "" : v.trim()));
+        Matcher year = BIRTH_YEAR.matcher(values.getOrDefault("ngay_sinh", ""));
+        String birthYear = null;
+        while (year.find()) birthYear = year.group();
+        if (birthYear != null) {
+            int age = Year.now(ZoneId.of("Asia/Ho_Chi_Minh")).getValue() - Integer.parseInt(birthYear);
+            if (age >= 0 && age <= 125) values.put("tuoi", Integer.toString(age));
+        }
         for (XWPFParagraph paragraph : paragraphs(document)) {
             String before = paragraph.getText();
             String after = replaceTokens(fillOriginal(before, values), values);
@@ -178,7 +188,11 @@ public class DocumentService {
             insertAfterLabel(paragraph, before, "MÃ BN:", "ma_benh_nhan", values.get("ma_benh_nhan"));
             insertAfterLabel(paragraph, before, "SỐ HSBA:", "so_luu_tru", values.get("so_luu_tru"));
             insertAfterLabel(paragraph, before, "Họ và tên (In hoa):", "ho_ten", values.get("ho_ten"));
-            insertAfterLabel(paragraph, before, "Sinh ngày:", "ngay_sinh", values.get("ngay_sinh"));
+            String birthDate = values.get("ngay_sinh");
+            insertAfterLabel(paragraph, before, "Sinh ngày:", "ngay_sinh",
+                birthDate != null && birthDate.matches("\\d{4}") ? "    " + birthDate : birthDate);
+            insertAfterLabel(paragraph, before, "Tuổi", "tuoi", values.get("tuoi"));
+            insertAfterLabel(paragraph, before, "Số thẻ BHYT", "so_the_bhyt", values.get("so_the_bhyt"));
         }
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             document.write(out);
@@ -202,7 +216,10 @@ public class DocumentService {
             String anchor = entry.getValue();
             text = text.replaceFirst(anchorPattern(anchor).pattern() + "\\s*\\.{3,}", Matcher.quoteReplacement(anchor + value));
         }
-        text = fillPattern(text, "(Sinh ngày:)\\s*(?:☐\\s*){8}", values.get("ngay_sinh"));
+        String birthDate = values.get("ngay_sinh");
+        if (birthDate != null && birthDate.matches("\\d{4}"))
+            text = fillPattern(text, "(Sinh ngày:)\\s*(?:☐\\s*){8}", "☐ ☐ ☐ ☐ " + birthDate.replaceAll("", " ").trim());
+        else text = fillPattern(text, "(Sinh ngày:)\\s*(?:☐\\s*){8}", birthDate);
         text = fillPattern(text, "(Tuổi:)\\s*(?:☐\\s*){2}", values.get("tuoi"));
         text = fillPattern(text, "(Huyết áp)\\.{3,}/\\.{3,}", values.get("huyet_ap"));
         text = fillPattern(text, "(Điều trị ngoại trú từ ngày)\\.{3,}/\\.{3,}/\\.{3,}", values.get("dieu_tri_tu_ngay"));
@@ -210,8 +227,8 @@ public class DocumentService {
         String gender = PatientParser.key(values.getOrDefault("gioi_tinh", ""));
         if (gender.equals("nam")) text = text.replace("Nam ☐", "Nam ☒");
         if (gender.equals("nu")) text = text.replace("Nữ ☐", "Nữ ☒");
-        String card = values.getOrDefault("so_the_bhyt", "").replaceAll("[\\s-]+", "").toUpperCase();
-        if (HEALTH_CARD_NUMBER.matcher(card).matches()) {
+        String card = values.getOrDefault("so_the_bhyt", "");
+        if (!card.isBlank()) {
             Matcher boxes = HEALTH_CARD.matcher(text);
             if (boxes.find()) {
                 StringBuilder numbered = new StringBuilder(boxes.group(1)).append(' ');

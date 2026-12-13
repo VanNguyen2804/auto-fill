@@ -78,11 +78,7 @@
             <th scope="row">{{field.label}}<small>{{field.name}}</small></th>
             <td>{{sourceValue(field) || '—'}}</td>
             <td><input [attr.aria-label]="'Giá trị ' + field.label" [ngModel]="values()[field.name]" (ngModelChange)="updateValue(field.name, $event)" autocomplete="off"></td>
-            <td><span class="state" [class.missing]="!values()[field.name]">{{fieldStatus(field)}}</span>
-              <span *ngIf="field.name === 'so_the_bhyt' && invalidBhyt(values()[field.name])"
-                    class="info-icon" tabindex="0" role="img" aria-label="Số BHYT không đúng"
-                    title="Số BHYT không đúng">i</span>
-            </td>
+            <td><span class="state" [class.missing]="!values()[field.name]">{{fieldStatus(field)}}</span></td>
           </tr>
         </tbody>
       </table>
