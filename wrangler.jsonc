@@ -5,7 +5,7 @@
   "observability": { "enabled": true },
   "vars": { "API_ORIGIN": "https://auto-fill-medical-record.onrender.com" },
   "assets": {
-    "directory": "./frontend/dist/auto-fill",
+    "directory": "./frontend/dist/auto-fill/browser",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api", "/api/*"]
