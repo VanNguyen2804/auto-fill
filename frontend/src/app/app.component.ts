@@ -21,6 +21,7 @@ export class AppComponent implements OnInit {
   documents: StoredDocument[] = [];
   documentId?: number;
   detail?: DocumentDetail;
+  fieldSections: {title: string; fields: Field[]}[] = [];
   rows: Patient[] = [];
   sourceColumns: SourceColumn[] = [];
   values: Patient = {};
@@ -55,6 +56,7 @@ export class AppComponent implements OnInit {
       const form = new FormData(); form.append('template', file);
       const detail = await firstValueFrom(this.http.post<DocumentDetail>('/api/documents', form));
       this.detail = detail;
+      this.updateFieldSections();
       this.documentId = detail.id;
       this.selectPatient();
       this.documents = await firstValueFrom(this.http.get<StoredDocument[]>('/api/documents'));
@@ -68,6 +70,7 @@ export class AppComponent implements OnInit {
     this.loadingMessage = 'Đang mở mẫu Word...';
     try {
       this.detail = await firstValueFrom(this.http.get<DocumentDetail>(`/api/documents/${id}`));
+      this.updateFieldSections();
       this.documentId = id;
       this.selectPatient();
       this.status = `Đang dùng ${this.detail.fileName}, phiên bản ${this.detail.version}.`;
@@ -139,14 +142,14 @@ export class AppComponent implements OnInit {
     });
   }
 
-  get fieldSections(): {title: string; fields: Field[]}[] {
+  private updateFieldSections(): void {
     const groups = new Map<string, Field[]>();
     for (const field of this.detail?.fields ?? []) {
       const title = field.section || 'Các trường khác';
       if (!groups.has(title)) groups.set(title, []);
       groups.get(title)!.push(field);
     }
-    return [...groups].map(([title, fields]) => ({title, fields}));
+    this.fieldSections = [...groups].map(([title, fields]) => ({title, fields}));
   }
 
   trackField(_index: number, field: Field): string { return field.name; }
