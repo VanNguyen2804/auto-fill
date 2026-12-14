@@ -3,6 +3,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
+import { renderAsync } from 'docx-preview';
 
 interface Field { name: string; label: string; section: string; }
 interface SourceColumn extends Field { mappedNames: string[]; }
@@ -22,6 +23,7 @@ export class AppComponent implements OnInit, OnDestroy {
   @ViewChild('testButton', {static: true}) testButton!: ElementRef<HTMLButtonElement>;
   @ViewChild('previewFrame', {static: true}) previewFrame!: ElementRef<HTMLIFrameElement>;
   readonly previewRendering = signal(false);
+  readonly previewError = signal('');
   readonly previewName = signal('');
   private previewBlob?: Blob;
   private previewSnapshot = '';
@@ -76,7 +78,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private clearPreview(): void {
     if (this.previewDialog?.nativeElement.open) this.previewDialog.nativeElement.close();
-    this.previewFrame?.nativeElement.contentDocument?.body.replaceChildren();
+    this.previewFrame?.nativeElement.contentDocument?.body?.replaceChildren();
     this.previewBlob = undefined;
     this.previewSnapshot = '';
   }
@@ -100,8 +102,12 @@ export class AppComponent implements OnInit, OnDestroy {
       if (now - value.created >= 5 * 60_000) this.recentPreviews.delete(key);
     }
     this.busy.set(true);
+    this.previewError.set('');
+    this.previewRendering.set(true);
     this.loadingMessage.set('Đang tạo bản kiểm thử...');
     try {
+      this.previewName.set(this.values()['ho_ten'] || 'Bệnh án');
+      this.previewDialog.nativeElement.showModal();
       const cached = this.recentPreviews.get(snapshot);
       let docx: Blob;
       if (cached) {
@@ -116,7 +122,7 @@ export class AppComponent implements OnInit, OnDestroy {
         const signature = new Uint8Array(await docx.slice(0, 2).arrayBuffer());
         if (signature[0] !== 0x50 || signature[1] !== 0x4b) throw new Error('File DOCX không hợp lệ.');
       }
-      if (snapshot !== this.snapshot()) return;
+      if (snapshot !== this.snapshot() || !this.previewDialog.nativeElement.open) return;
       const name = this.values()['ho_ten'] || 'Bệnh án';
       await this.openPreview(snapshot, docx, name);
       this.recentPreviews.set(snapshot, {docx, name, created: Date.now()});
@@ -124,16 +130,24 @@ export class AppComponent implements OnInit, OnDestroy {
         this.recentPreviews.delete(this.recentPreviews.keys().next().value!);
       this.status.set('Đã mở bản kiểm thử DOCX.');
     } catch (error) {
-      this.clearPreview();
       await this.showError(error);
+      this.previewError.set(this.status());
     } finally { this.previewRendering.set(false); this.busy.set(false); }
   }
 
   private async openPreview(snapshot: string, docx: Blob, name: string): Promise<void> {
     this.previewName.set(name);
     this.previewRendering.set(true);
-    this.previewDialog.nativeElement.showModal();
-    const frame = this.previewFrame.nativeElement.contentDocument;
+    const iframe = this.previewFrame.nativeElement;
+    if (!iframe.contentDocument?.body) {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => { iframe.removeEventListener('load', loaded); reject(new Error('Khung xem chưa sẵn sàng. Vui lòng thử lại.')); }, 10000);
+        const loaded = () => { clearTimeout(timer); resolve(); };
+        iframe.addEventListener('load', loaded, {once: true});
+        if (iframe.contentDocument?.body) { iframe.removeEventListener('load', loaded); loaded(); }
+      });
+    }
+    const frame = iframe.contentDocument;
     if (!frame) throw new Error('Không mở được khung xem DOCX.');
     frame.body.replaceChildren();
     frame.head.replaceChildren();
@@ -142,7 +156,6 @@ export class AppComponent implements OnInit, OnDestroy {
     frame.head.appendChild(style);
     const content = frame.createElement('div');
     frame.body.appendChild(content);
-    const {renderAsync} = await import('docx-preview');
     await renderAsync(await docx.arrayBuffer(), content, frame.head, {
       useBase64URL: true, ignoreLastRenderedPageBreak: true, ignoreHeight: true,
       experimental: true, renderAltChunks: false,
