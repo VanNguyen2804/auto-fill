@@ -41,3 +41,13 @@ small { display: block; font-weight: 400; color: #607788; }
 @keyframes loading-spin { to { transform: rotate(360deg); } }
 @keyframes loading-counter-spin { to { transform: rotate(-360deg); } }
 @media (prefers-reduced-motion: reduce) { .loading-icon, .loading-icon span { animation: none; } }
+.preview-dialog { width: min(1200px, 96vw); height: 94dvh; max-width: 96vw; max-height: 94dvh; padding: 0; border: 1px solid #b7cad6; border-radius: 12px; color: #17324a; }
+.preview-dialog[open] { display: flex; flex-direction: column; }
+.preview-dialog::backdrop { background: #102d4699; }
+.preview-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 16px 20px; border-bottom: 1px solid #dce7ee; }
+.preview-toolbar h2, .preview-toolbar p { margin: 0; }
+.preview-toolbar p { margin-top: 4px; color: #536a7a; }
+.preview-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.preview-actions a { color: #12608a; }
+.preview-hint { margin: 10px 20px; font-size: .85rem; color: #536a7a; }
+.preview-dialog iframe { width: 100%; flex: 1; min-height: 200px; border: 0; background: #e5e7eb; }

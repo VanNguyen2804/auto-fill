@@ -1,6 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, computed, signal } from '@angular/core';
+import { Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, signal } from '@angular/core';
+import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 
@@ -17,13 +18,21 @@ type Patient = Record<string, string>;
   templateUrl: './app.component.html',
   styleUrl: './app.component.css'
 })
-export class AppComponent implements OnInit {
+export class AppComponent implements OnInit, OnDestroy {
+  @ViewChild('previewDialog', {static: true}) previewDialog!: ElementRef<HTMLDialogElement>;
+  @ViewChild('testButton', {static: true}) testButton!: ElementRef<HTMLButtonElement>;
+  readonly previewUrl = signal<SafeResourceUrl | null>(null);
+  readonly previewLink = signal('');
+  readonly previewName = signal('');
+  private previewBlob?: Blob;
+  private previewSnapshot = '';
   readonly documents = signal<StoredDocument[]>([]);
   readonly documentId = signal<number | undefined>(undefined);
   readonly detail = signal<DocumentDetail | undefined>(undefined);
   readonly rows = signal<Patient[]>([]);
   readonly sourceColumns = signal<SourceColumn[]>([]);
   readonly values = signal<Patient>({});
+  readonly userFields = signal<ReadonlySet<string>>(new Set());
   readonly selected = signal(0);
   readonly patientPageSize = 100;
   readonly patientPage = signal(0);
@@ -48,7 +57,7 @@ export class AppComponent implements OnInit {
       if (this.values()[field.name]?.trim()) filled++;
       const status = this.fieldStatus(field);
       if (status === 'Từ danh sách') matched++;
-      if (status === 'Đã chỉnh sửa') edited++;
+      if (status === 'Từ người dùng') edited++;
     }
     return {filled, matched, edited};
   });
@@ -56,7 +65,61 @@ export class AppComponent implements OnInit {
   readonly busy = signal(false);
   readonly loadingMessage = signal('');
 
-  constructor(private http: HttpClient) {}
+  constructor(private http: HttpClient, private sanitizer: DomSanitizer) {}
+
+  ngOnDestroy(): void { this.clearPreview(); }
+
+  closePreview(): void {
+    this.previewDialog.nativeElement.close();
+    this.testButton.nativeElement.focus();
+  }
+
+  private clearPreview(): void {
+    if (this.previewDialog?.nativeElement.open) this.previewDialog.nativeElement.close();
+    this.previewUrl.set(null);
+    if (this.previewLink()) URL.revokeObjectURL(this.previewLink());
+    this.previewLink.set('');
+    this.previewBlob = undefined;
+    this.previewSnapshot = '';
+  }
+
+  private trimmedValues(values: Patient): Patient {
+    return Object.fromEntries(Object.entries(values).map(([name, value]) => [name, value.trim()]));
+  }
+
+  private snapshot(): string { return JSON.stringify([this.documentId(), this.trimmedValues(this.values())]); }
+
+  async testDocument(): Promise<void> {
+    if (!this.documentId() || this.busy()) return;
+    const snapshot = this.snapshot();
+    if (snapshot === this.previewSnapshot && this.previewUrl()) {
+      this.previewDialog.nativeElement.showModal();
+      return;
+    }
+    this.clearPreview();
+    this.busy.set(true);
+    this.loadingMessage.set('Đang tạo bản kiểm thử toàn bộ bệnh án...');
+    try {
+      const form = new FormData();
+      form.append('documentId', String(this.documentId()));
+      form.append('values', JSON.stringify(this.trimmedValues(this.values())));
+      const docx = await firstValueFrom(this.http.post('/api/generate', form, {responseType: 'blob'}));
+      const preview = new FormData();
+      preview.append('document', docx, 'preview.docx');
+      const pdf = await firstValueFrom(this.http.post('/api/preview', preview, {responseType: 'blob'}));
+      if (!pdf.size || !pdf.type.includes('application/pdf')) throw new Error('Không nhận được bản xem thử hợp lệ.');
+      if (snapshot !== this.snapshot()) return;
+      this.previewBlob = docx;
+      this.previewSnapshot = snapshot;
+      this.previewName.set(this.values()['ho_ten'] || 'Bệnh án');
+      const url = URL.createObjectURL(pdf);
+      this.previewLink.set(url);
+      this.previewUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(url));
+      this.previewDialog.nativeElement.showModal();
+      this.status.set('Đã mở bản kiểm thử của toàn bộ file Word.');
+    } catch (error) { await this.showError(error); }
+    finally { this.busy.set(false); }
+  }
 
   ngOnInit(): void { void this.loadDocuments(); }
 
@@ -112,7 +175,7 @@ export class AppComponent implements OnInit {
     try {
       const form = new FormData(); form.append('file', file);
       const result = await firstValueFrom(this.http.post<{rows: Patient[]; columns: SourceColumn[]}>('/api/patients', form));
-      this.rows.set(result.rows);
+      this.rows.set(result.rows.map(row => this.trimmedValues(row)));
       this.sourceColumns.set(result.columns);
       this.selected.set(0);
       this.patientPage.set(0);
@@ -123,6 +186,8 @@ export class AppComponent implements OnInit {
   }
 
   selectPatient(): void {
+    this.clearPreview();
+    this.userFields.set(new Set());
     if (!Number.isInteger(this.selected()) || this.selected() < 0 || this.selected() >= this.rows().length) this.selected.set(0);
     const page = Math.floor(this.selected() / this.patientPageSize);
     if (page !== this.patientPage()) {
@@ -137,6 +202,8 @@ export class AppComponent implements OnInit {
   }
 
   updateValue(name: string, value: string): void {
+    this.clearPreview();
+    this.userFields.update(fields => new Set([...fields, name]));
     this.values.update(current => {
       const updated = {...current, [name]: value};
       if (name === 'ngay_sinh' && this.detail()?.fields.some(field => field.name === 'tuoi'))
@@ -168,11 +235,12 @@ export class AppComponent implements OnInit {
   }
 
   fieldStatus(field: Field): string {
+    if (this.userFields().has(field.name)) return 'Từ người dùng';
     const source = this.sourceValue(field).trim();
     const current = (this.values()[field.name] ?? '').trim();
     if (!current) return source ? 'Đã xóa' : 'Thiếu dữ liệu';
     if (field.name === 'quoc_tich' && !source && current === 'Việt Nam') return 'Mặc định';
-    return current === source ? 'Từ danh sách' : 'Đã chỉnh sửa';
+    return current === source ? 'Từ danh sách' : 'Tự động';
   }
 
   trackField(_index: number, field: Field): string { return field.name; }
@@ -185,8 +253,9 @@ export class AppComponent implements OnInit {
     try {
       const form = new FormData();
       form.append('documentId', String(this.documentId()));
-      form.append('values', JSON.stringify(this.values()));
-      const response = await firstValueFrom(this.http.post('/api/generate', form, {responseType: 'blob'}));
+      form.append('values', JSON.stringify(this.trimmedValues(this.values())));
+      const response = this.previewSnapshot === this.snapshot() && this.previewBlob
+        ? this.previewBlob : await firstValueFrom(this.http.post('/api/generate', form, {responseType: 'blob'}));
       if (!response.size) throw new Error('File Word trả về rỗng.');
       const signature = new Uint8Array(await response.slice(0, 2).arrayBuffer());
       if (signature[0] !== 0x50 || signature[1] !== 0x4b)
@@ -212,8 +281,8 @@ export class AppComponent implements OnInit {
     try {
       const form = new FormData();
       form.append('documentId', String(this.documentId()));
-      form.append('rows', JSON.stringify(this.rows().map((row, index) => index === this.selected()
-        ? {...row, ...this.values()} : row)));
+      form.append('rows', JSON.stringify(this.rows().map((row, index) => this.trimmedValues(index === this.selected()
+        ? {...row, ...this.values()} : row))));
       const response = await firstValueFrom(this.http.post('/api/generate/zip', form, {responseType: 'blob'}));
       if (!response.size) throw new Error('File ZIP trả về rỗng.');
       const url = URL.createObjectURL(response);

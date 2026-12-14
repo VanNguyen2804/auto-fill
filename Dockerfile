@@ -13,6 +13,8 @@ COPY --from=frontend-builder /app/frontend/dist/auto-fill/browser/ ./src/main/re
 RUN mvn clean package -DskipTests -B
 
 FROM eclipse-temurin:17-jre-jammy
+RUN apt-get update && apt-get install -y --no-install-recommends libreoffice-writer fonts-liberation \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=backend-builder /app/backend/target/autofill-*.jar ./app.jar
 ENV PORT=10000

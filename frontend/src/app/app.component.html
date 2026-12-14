@@ -44,6 +44,7 @@
   </div>
 
   <div class="download-bar">
+    <button #testButton type="button" [disabled]="busy() || !documentId()" (click)="testDocument()">Kiểm thử</button>
     <button type="button" [disabled]="busy() || !documentId()" (click)="download()">Tải bệnh án .docx</button>
     <button type="button" [disabled]="busy() || !documentId() || !rows().length" (click)="downloadZip()">Tải cả danh sách .zip ({{rows().length}} file Word)</button>
     <p class="status" role="status">{{status()}}</p>
@@ -68,7 +69,7 @@
 
   <section *ngIf="detail()">
     <h2>4. Kiểm tra và chỉnh sửa kết quả điền</h2>
-    <p class="summary">{{detail()!.fieldCount}} trường · {{counts().matched}} lấy từ danh sách · {{counts().edited}} đã chỉnh sửa · {{counts().filled}} sẽ có giá trị trong file Word.</p>
+    <p class="summary">{{detail()!.fieldCount}} trường · {{counts().matched}} lấy từ danh sách · {{counts().edited}} từ người dùng · {{counts().filled}} sẽ có giá trị trong file Word.</p>
     <div class="table-wrap">
       <table>
         <thead><tr><th>Trường</th><th>Từ danh sách</th><th>Giá trị sẽ điền</th><th>Trạng thái</th></tr></thead>
@@ -78,7 +79,7 @@
             <th scope="row">{{field.label}}<small>{{field.name}}</small></th>
             <td>{{sourceValue(field) || '—'}}</td>
             <td><input [attr.aria-label]="'Giá trị ' + field.label" [ngModel]="values()[field.name]" (ngModelChange)="updateValue(field.name, $event)" autocomplete="off"></td>
-            <td><span class="state" [class.missing]="!values()[field.name]">{{fieldStatus(field)}}</span></td>
+            <td><span class="state" [class.missing]="!values()[field.name]?.trim()">{{fieldStatus(field)}}</span></td>
           </tr>
         </tbody>
       </table>
@@ -87,3 +88,15 @@
   </section>
 
 </main>
+<dialog #previewDialog class="preview-dialog" aria-labelledby="preview-title" (cancel)="closePreview(); $event.preventDefault()">
+  <div class="preview-toolbar">
+    <div><h2 id="preview-title">Kiểm thử file DOCX</h2><p>{{previewName()}}</p></div>
+    <div class="preview-actions">
+      <a *ngIf="previewLink()" [href]="previewLink()" target="_blank" rel="noopener">Mở toàn màn hình</a>
+      <button type="button" (click)="download()" [disabled]="busy()">Tải bệnh án .docx</button>
+      <button type="button" (click)="closePreview()" aria-label="Đóng bản kiểm thử">Đóng</button>
+    </div>
+  </div>
+  <p class="preview-hint">Xem toàn bộ các trang bên dưới. Nếu trình duyệt không hiển thị, chọn “Mở toàn màn hình”.</p>
+  <iframe *ngIf="previewUrl()" [src]="previewUrl()" title="Toàn bộ bệnh án đã điền"></iframe>
+</dialog>
