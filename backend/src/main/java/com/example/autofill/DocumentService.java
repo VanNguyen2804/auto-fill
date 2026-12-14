@@ -175,6 +175,7 @@ public class DocumentService {
         Map<String, String> values = new LinkedHashMap<>();
         input.forEach((k, v) -> values.put(PatientParser.key(k), v == null ? "" : v.trim()));
         values.computeIfPresent("ho_ten", (key, value) -> value.toUpperCase(java.util.Locale.forLanguageTag("vi-VN")));
+        values.computeIfPresent("thoi_gian_kham", (key, value) -> time24(value));
         Matcher year = BIRTH_YEAR.matcher(values.getOrDefault("ngay_sinh", ""));
         String birthYear = null;
         while (year.find()) birthYear = year.group();
@@ -183,6 +184,8 @@ public class DocumentService {
             if (age >= 0 && age <= 125) values.put("tuoi", Integer.toString(age));
         }
         fillTextBoxes(document, values);
+        fillAgePicture(document, values.get("tuoi"));
+        boolean boxedBirth = document.getDocument().xmlText().contains("txbxContent");
         for (XWPFParagraph paragraph : paragraphs(document)) {
             markGenderPictures(document, paragraph, values.getOrDefault("gioi_tinh", ""));
             String before = paragraph.getText();
@@ -192,16 +195,28 @@ public class DocumentService {
             insertAfterLabel(paragraph, before, "SỐ HSBA:", "so_luu_tru", values.get("so_luu_tru"));
             insertAfterLabel(paragraph, before, "Họ và tên (In hoa):", "ho_ten", values.get("ho_ten"));
             String birthDate = values.get("ngay_sinh");
-            if (!paragraph.getCTP().xmlText().contains("txbxContent"))
+            if (!boxedBirth)
                 insertAfterLabel(paragraph, before, "Sinh ngày:", "ngay_sinh",
                 birthDate != null && birthDate.matches("\\d{4}") ? "    " + birthDate : birthDate);
-            insertAfterLabel(paragraph, before, "Tuổi", "tuoi", values.get("tuoi"));
-            insertAfterLabel(paragraph, before, "Số thẻ BHYT", "so_the_bhyt", values.get("so_the_bhyt"));
+            if (!boxedBirth) insertAfterLabel(paragraph, before, "Tuổi", "tuoi", values.get("tuoi"));
+            if (!boxedBirth) insertAfterLabel(paragraph, before, "Số thẻ BHYT", "so_the_bhyt", values.get("so_the_bhyt"));
         }
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             document.write(out);
             return out.toByteArray();
         }
+    }
+
+    private String time24(String value) {
+        Matcher matcher = Pattern.compile("(?i)(?<!\\d)(1[0-2]|0?[1-9]):([0-5]\\d)(?::([0-5]\\d))?\\s*([AP])\\.?M\\.?").matcher(value);
+        StringBuilder result = new StringBuilder();
+        while (matcher.find()) {
+            int hour = Integer.parseInt(matcher.group(1)) % 12 + (matcher.group(4).equalsIgnoreCase("P") ? 12 : 0);
+            matcher.appendReplacement(result, String.format(java.util.Locale.ROOT, "%02d:%s%s", hour, matcher.group(2),
+                matcher.group(3) == null ? "" : ":" + matcher.group(3)));
+        }
+        matcher.appendTail(result);
+        return result.toString();
     }
 
     private void markGenderPictures(XWPFDocument document, XWPFParagraph paragraph, String value) throws Exception {
@@ -235,6 +250,38 @@ public class DocumentService {
         }
     }
 
+    private void fillAgePicture(XWPFDocument document, String age) throws Exception {
+        if (age == null || !age.matches("\\d{1,2}")) return;
+        for (XWPFParagraph paragraph : paragraphs(document)) {
+            if (!paragraph.getText().contains("Tuổi")) continue;
+            for (XWPFRun run : paragraph.getRuns()) for (var picture : run.getEmbeddedPictures()) {
+                var source = picture.getPictureData();
+                if (source == null) continue;
+                var original = javax.imageio.ImageIO.read(new ByteArrayInputStream(source.getData()));
+                if (original == null) continue;
+                int width = Math.max(160, original.getWidth()), height = Math.max(140, original.getHeight());
+                var image = new java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                var g = image.createGraphics();
+                g.drawImage(original, 0, 0, width, height, null);
+                g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                g.setColor(java.awt.Color.BLACK);
+                g.setFont(new java.awt.Font("Serif", java.awt.Font.PLAIN, height / 3));
+                String digits = String.format(java.util.Locale.ROOT, "%02d", Integer.parseInt(age));
+                for (int i = 0; i < 2; i++) {
+                    String digit = digits.substring(i, i + 1);
+                    g.drawString(digit, i * width / 2 + (width / 2 - g.getFontMetrics().stringWidth(digit)) / 2,
+                        (height / 2 - g.getFontMetrics().getHeight()) / 2 + g.getFontMetrics().getAscent());
+                }
+                g.dispose();
+                try (var output = new ByteArrayOutputStream()) {
+                    javax.imageio.ImageIO.write(image, "png", output);
+                    picture.getCTPicture().getBlipFill().getBlip().setEmbed(document.addPictureData(output.toByteArray(), XWPFDocument.PICTURE_TYPE_PNG));
+                }
+                return;
+            }
+        }
+    }
+
     private void fillTextBoxes(XWPFDocument document, Map<String, String> values) {
         org.w3c.dom.NodeList boxes = ((org.w3c.dom.Element) document.getDocument().getBody().getDomNode())
             .getElementsByTagNameNS("http://schemas.openxmlformats.org/wordprocessingml/2006/main", "txbxContent");
@@ -250,19 +297,90 @@ public class DocumentService {
                 slots.add(cell);
             }
             String value = null;
+            if (slots.size() == 5 && !values.getOrDefault("so_the_bhyt", "").isBlank()) {
+                String card = values.get("so_the_bhyt").replaceAll("\\s+", "").toUpperCase(java.util.Locale.ROOT);
+                List<String> parts = new ArrayList<>();
+                int start = card.matches("^[A-Z]{2}.*") ? 2 : 0;
+                if (start == 2) parts.add(card.substring(0, 2));
+                for (int i = start; i < card.length(); i++) parts.add(card.substring(i, i + 1));
+                var row = slots.get(0).getParentNode();
+                var template = slots.get(0).cloneNode(true);
+                int totalWidth = 0;
+                for (var cell : slots) {
+                    totalWidth += Integer.parseInt(((org.w3c.dom.Element) cell.getElementsByTagNameNS(ns, "tcW").item(0)).getAttributeNS(ns, "w"));
+                    row.removeChild(cell);
+                }
+                slots.clear();
+                for (String part : parts) {
+                    var cell = (org.w3c.dom.Element) template.cloneNode(true);
+                    ((org.w3c.dom.Element) cell.getElementsByTagNameNS(ns, "tcW").item(0)).setAttributeNS(ns, "w:w",
+                        Integer.toString(totalWidth * part.length() / card.length()));
+                    setBoxText(cell, part, ns);
+                    row.appendChild(cell);
+                    slots.add(cell);
+                }
+                var grids = box.getElementsByTagNameNS(ns, "tblGrid");
+                if (grids.getLength() > 0) {
+                    var grid = grids.item(0);
+                    while (grid.hasChildNodes()) grid.removeChild(grid.getFirstChild());
+                    for (String part : parts) {
+                        var col = box.getOwnerDocument().createElementNS(ns, "w:gridCol");
+                        col.setAttributeNS(ns, "w:w", Integer.toString(totalWidth * part.length() / card.length()));
+                        grid.appendChild(col);
+                    }
+                }
+                continue;
+            }
             if (slots.size() == 8 || slots.size() == 6) {
                 value = birthSlots(values.getOrDefault("ngay_sinh", ""), slots.size());
             } else if (slots.size() == 2) value = values.get("tuoi");
             if (value == null || value.isBlank()) continue;
             for (int i = 0; i < Math.min(slots.size(), value.length()); i++) {
-                org.w3c.dom.Element cell = slots.get(i);
-                org.w3c.dom.Element paragraph = (org.w3c.dom.Element) cell.getElementsByTagNameNS(ns, "p").item(0);
-                org.w3c.dom.Element run = paragraph.getOwnerDocument().createElementNS(ns, "w:r");
-                org.w3c.dom.Element text = paragraph.getOwnerDocument().createElementNS(ns, "w:t");
-                text.appendChild(paragraph.getOwnerDocument().createTextNode(String.valueOf(value.charAt(i)))) ;
-                run.appendChild(text); paragraph.appendChild(run);
+                setBoxText(slots.get(i), String.valueOf(value.charAt(i)), ns);
             }
         }
+    }
+
+    private void setBoxText(org.w3c.dom.Element cell, String value, String ns) {
+        var properties = (org.w3c.dom.Element) cell.getElementsByTagNameNS(ns, "tcPr").item(0);
+        if (properties != null) {
+            var existing = properties.getElementsByTagNameNS(ns, "tcBorders");
+            while (existing.getLength() > 0) properties.removeChild(existing.item(0));
+            var borders = cell.getOwnerDocument().createElementNS(ns, "w:tcBorders");
+            for (String side : List.of("top", "left", "bottom", "right")) {
+                var edge = cell.getOwnerDocument().createElementNS(ns, "w:" + side);
+                edge.setAttributeNS(ns, "w:val", "single");
+                edge.setAttributeNS(ns, "w:sz", "6");
+                borders.appendChild(edge);
+            }
+            properties.appendChild(borders);
+        }
+        var texts = cell.getElementsByTagNameNS(ns, "t");
+        while (texts.getLength() > 0) texts.item(0).getParentNode().removeChild(texts.item(0));
+        var paragraph = (org.w3c.dom.Element) cell.getElementsByTagNameNS(ns, "p").item(0);
+        var pprList = paragraph.getElementsByTagNameNS(ns, "pPr");
+        org.w3c.dom.Element ppr;
+        if (pprList.getLength() == 0) {
+            ppr = paragraph.getOwnerDocument().createElementNS(ns, "w:pPr");
+            paragraph.insertBefore(ppr, paragraph.getFirstChild());
+        } else ppr = (org.w3c.dom.Element) pprList.item(0);
+        var jcList = ppr.getElementsByTagNameNS(ns, "jc");
+        while (jcList.getLength() > 0) ppr.removeChild(jcList.item(0));
+        var jc = paragraph.getOwnerDocument().createElementNS(ns, "w:jc");
+        jc.setAttributeNS(ns, "w:val", "center");
+        ppr.appendChild(jc);
+        var run = paragraph.getOwnerDocument().createElementNS(ns, "w:r");
+        var rpr = paragraph.getOwnerDocument().createElementNS(ns, "w:rPr");
+        for (String option : List.of("b", "i", "spacing", "sz")) {
+            var property = paragraph.getOwnerDocument().createElementNS(ns, "w:" + option);
+            property.setAttributeNS(ns, "w:val", option.equals("sz") ? "20" : "0");
+            rpr.appendChild(property);
+        }
+        run.appendChild(rpr);
+        var text = paragraph.getOwnerDocument().createElementNS(ns, "w:t");
+        text.setAttributeNS("http://www.w3.org/XML/1998/namespace", "xml:space", "preserve");
+        text.appendChild(paragraph.getOwnerDocument().createTextNode(value));
+        run.appendChild(text); paragraph.appendChild(run);
     }
 
     private String birthSlots(String date, int count) {
@@ -286,6 +404,12 @@ public class DocumentService {
 
     private String fillOriginal(String before, Map<String, String> values) {
         String text = before;
+        String visit = values.get("thoi_gian_kham");
+        if (visit != null && !visit.isBlank()) {
+            text = text.replaceFirst(anchorPattern("Đến khám bệnh lúc:").pattern()
+                + "\\s*\\.{3,}\\s*giờ\\s*\\.{3,}\\s*phút\\s*ngày\\s*\\.{3,}\\s*tháng\\s*\\.{3,}\\s*năm\\s*\\.{3,}",
+                Matcher.quoteReplacement("Đến khám bệnh lúc: " + visit));
+        }
         for (var entry : ANCHORS.entrySet()) {
             String value = values.get(entry.getKey());
             if (value == null || value.isBlank()) continue;
@@ -334,10 +458,33 @@ public class DocumentService {
 
     private void replaceParagraph(XWPFParagraph paragraph, String text) {
         List<XWPFRun> runs = paragraph.getRuns();
-        if (runs.isEmpty()) paragraph.createRun().setText(text);
-        else {
-            runs.get(0).setText(text, 0);
-            for (int i = 1; i < runs.size(); i++) runs.get(i).setText("", 0);
+        if (runs.isEmpty()) { paragraph.createRun().setText(text); return; }
+        String original = paragraph.getText();
+        int[][] lcs = new int[original.length() + 1][text.length() + 1];
+        for (int i = original.length() - 1; i >= 0; i--)
+            for (int j = text.length() - 1; j >= 0; j--)
+                lcs[i][j] = original.charAt(i) == text.charAt(j) ? 1 + lcs[i + 1][j + 1]
+                    : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+        List<StringBuilder> output = new ArrayList<>();
+        int[] owner = new int[original.length() + 1];
+        int offset = 0;
+        for (int r = 0; r < runs.size(); r++) {
+            output.add(new StringBuilder());
+            for (int k = 0; k < runs.get(r).text().length() && offset < original.length(); k++) owner[offset++] = r;
+        }
+        owner[original.length()] = runs.size() - 1;
+        int i = 0, j = 0;
+        while (j < text.length()) {
+            if (i < original.length() && original.charAt(i) == text.charAt(j)) {
+                if (text.charAt(j) != '\t' && text.charAt(j) != '\n') output.get(owner[i]).append(text.charAt(j));
+                i++; j++;
+            } else if (i < original.length() && lcs[i + 1][j] >= lcs[i][j + 1]) i++;
+            else output.get(owner[Math.max(0, i - 1)]).append(text.charAt(j++));
+        }
+        for (int r = 0; r < runs.size(); r++) {
+            var ctr = runs.get(r).getCTR();
+            while (ctr.sizeOfTArray() > 0) ctr.removeT(0);
+            if (!output.get(r).isEmpty()) runs.get(r).setText(output.get(r).toString());
         }
     }
 

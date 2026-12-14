@@ -13,6 +13,44 @@ class DocumentServiceTest {
     private final DocumentService service = new DocumentService();
 
     @Test
+    void formatsVisitTimeIn24HoursAndPreservesTabsAndDrawings() throws Exception {
+        for (var entry : Map.of("12:05 AM", "00:05", "12:05 PM", "12:05", "2:30:15 PM", "14:30:15").entrySet()) {
+            try (var doc = new XWPFDocument()) {
+                var p = doc.createParagraph();
+                p.createRun().setText("Name: {{ho_ten}}");
+                p.createRun().addTab();
+                p.createRun().setText("Time: {{thoi_gian_kham}}");
+                try (var filled = service.open(service.generate(doc, Map.of("ho_ten", "Alice", "thoi_gian_kham", entry.getKey())))) {
+                    assertEquals("Name: ALICE\tTime: " + entry.getValue(), filled.getParagraphs().get(0).getText());
+                    assertEquals(1, filled.getParagraphs().get(0).getRuns().get(1).getCTR().sizeOfTabArray());
+                }
+            }
+        }
+    }
+
+    @Test
+    void checksProvidedTemplateWhenRequested() throws Exception {
+        String path = System.getProperty("autofill.template");
+        org.junit.jupiter.api.Assumptions.assumeTrue(path != null);
+        var parser = new PatientParser(new com.fasterxml.jackson.databind.ObjectMapper());
+        var rows = parser.parse(new MockMultipartFile("patients", "patients.xlsx", "application/octet-stream",
+            java.nio.file.Files.readAllBytes(java.nio.file.Path.of(System.getProperty("autofill.patients")))));
+        try (var document = service.open(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(path)))) {
+            String ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+            int tabs = ((org.w3c.dom.Element) document.getDocument().getBody().getDomNode()).getElementsByTagNameNS(ns, "tab").getLength();
+            byte[] result = service.generate(document, rows.get(0));
+            java.nio.file.Files.write(java.nio.file.Path.of(System.getProperty("autofill.output")), result);
+            try (var filled = service.open(result)) {
+                assertFalse(filled.getParagraphs().stream().anyMatch(p -> p.getText().matches(".*(?:AM|PM).*")));
+                String xml = filled.getDocument().xmlText();
+                assertTrue(xml.contains("txbxContent"));
+                assertEquals(tabs, ((org.w3c.dom.Element) filled.getDocument().getBody().getDomNode()).getElementsByTagNameNS(ns, "tab").getLength());
+                assertFalse(filled.getParagraphs().stream().anyMatch(p -> p.getText().contains("Sinh ngày: " + rows.get(0).get("ngay_sinh"))));
+            }
+        }
+    }
+
+    @Test
     void marksOnlyMatchingGenderPictureWithoutChangingSharedImages() throws Exception {
         var image = new java.awt.image.BufferedImage(20, 20, java.awt.image.BufferedImage.TYPE_INT_RGB);
         var graphics = image.createGraphics();
