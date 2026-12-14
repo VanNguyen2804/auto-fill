@@ -174,6 +174,7 @@ public class DocumentService {
     public byte[] generate(XWPFDocument document, Map<String, String> input) throws Exception {
         Map<String, String> values = new LinkedHashMap<>();
         input.forEach((k, v) -> values.put(PatientParser.key(k), v == null ? "" : v.trim()));
+        values.computeIfPresent("ho_ten", (key, value) -> value.toUpperCase(java.util.Locale.forLanguageTag("vi-VN")));
         Matcher year = BIRTH_YEAR.matcher(values.getOrDefault("ngay_sinh", ""));
         String birthYear = null;
         while (year.find()) birthYear = year.group();
@@ -181,7 +182,9 @@ public class DocumentService {
             int age = Year.now(ZoneId.of("Asia/Ho_Chi_Minh")).getValue() - Integer.parseInt(birthYear);
             if (age >= 0 && age <= 125) values.put("tuoi", Integer.toString(age));
         }
+        fillTextBoxes(document, values);
         for (XWPFParagraph paragraph : paragraphs(document)) {
+            markGenderPictures(document, paragraph, values.getOrDefault("gioi_tinh", ""));
             String before = paragraph.getText();
             String after = replaceTokens(fillOriginal(before, values), values);
             if (!before.equals(after)) replaceParagraph(paragraph, after);
@@ -189,7 +192,8 @@ public class DocumentService {
             insertAfterLabel(paragraph, before, "SỐ HSBA:", "so_luu_tru", values.get("so_luu_tru"));
             insertAfterLabel(paragraph, before, "Họ và tên (In hoa):", "ho_ten", values.get("ho_ten"));
             String birthDate = values.get("ngay_sinh");
-            insertAfterLabel(paragraph, before, "Sinh ngày:", "ngay_sinh",
+            if (!paragraph.getCTP().xmlText().contains("txbxContent"))
+                insertAfterLabel(paragraph, before, "Sinh ngày:", "ngay_sinh",
                 birthDate != null && birthDate.matches("\\d{4}") ? "    " + birthDate : birthDate);
             insertAfterLabel(paragraph, before, "Tuổi", "tuoi", values.get("tuoi"));
             insertAfterLabel(paragraph, before, "Số thẻ BHYT", "so_the_bhyt", values.get("so_the_bhyt"));
@@ -198,6 +202,78 @@ public class DocumentService {
             document.write(out);
             return out.toByteArray();
         }
+    }
+
+    private void markGenderPictures(XWPFDocument document, XWPFParagraph paragraph, String value) throws Exception {
+        String gender = PatientParser.key(value);
+        if (!gender.equals("nam") && !gender.equals("nu")) return;
+        String line = PatientParser.key(paragraph.getText());
+        if (!line.contains("gioi") || !line.contains("nam") || !line.contains("nu")) return;
+        List<org.apache.poi.xwpf.usermodel.XWPFPicture> pictures = new ArrayList<>();
+        for (XWPFRun run : paragraph.getRuns()) pictures.addAll(run.getEmbeddedPictures());
+        if (pictures.size() != 2) return;
+        var picture = pictures.get(gender.equals("nam") ? 0 : 1);
+        var source = picture.getPictureData();
+        if (source == null) return;
+        var original = javax.imageio.ImageIO.read(new ByteArrayInputStream(source.getData()));
+        if (original == null) return;
+        int width = Math.max(80, original.getWidth());
+        int height = Math.max(80, original.getHeight());
+        var marked = new java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        var graphics = marked.createGraphics();
+        graphics.drawImage(original, 0, 0, width, height, null);
+        graphics.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+        graphics.setColor(java.awt.Color.BLACK);
+        graphics.setStroke(new java.awt.BasicStroke(Math.max(3f, width / 18f)));
+        graphics.drawLine(width / 4, height / 4, width * 3 / 4, height * 3 / 4);
+        graphics.drawLine(width * 3 / 4, height / 4, width / 4, height * 3 / 4);
+        graphics.dispose();
+        try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            javax.imageio.ImageIO.write(marked, "png", output);
+            String relation = document.addPictureData(output.toByteArray(), XWPFDocument.PICTURE_TYPE_PNG);
+            picture.getCTPicture().getBlipFill().getBlip().setEmbed(relation);
+        }
+    }
+
+    private void fillTextBoxes(XWPFDocument document, Map<String, String> values) {
+        org.w3c.dom.NodeList boxes = ((org.w3c.dom.Element) document.getDocument().getBody().getDomNode())
+            .getElementsByTagNameNS("http://schemas.openxmlformats.org/wordprocessingml/2006/main", "txbxContent");
+        String ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        for (int b = 0; b < boxes.getLength(); b++) {
+            org.w3c.dom.Element box = (org.w3c.dom.Element) boxes.item(b);
+            org.w3c.dom.NodeList cells = box.getElementsByTagNameNS(ns, "tc");
+            List<org.w3c.dom.Element> slots = new ArrayList<>();
+            for (int i = 0; i < cells.getLength(); i++) {
+                org.w3c.dom.Element cell = (org.w3c.dom.Element) cells.item(i);
+                org.w3c.dom.NodeList widths = cell.getElementsByTagNameNS(ns, "tcW");
+                if (widths.getLength() > 0 && Integer.parseInt(((org.w3c.dom.Element) widths.item(0)).getAttributeNS(ns, "w")) < 150) continue;
+                slots.add(cell);
+            }
+            String value = null;
+            if (slots.size() == 8 || slots.size() == 6) {
+                value = birthSlots(values.getOrDefault("ngay_sinh", ""), slots.size());
+            } else if (slots.size() == 2) value = values.get("tuoi");
+            if (value == null || value.isBlank()) continue;
+            for (int i = 0; i < Math.min(slots.size(), value.length()); i++) {
+                org.w3c.dom.Element cell = slots.get(i);
+                org.w3c.dom.Element paragraph = (org.w3c.dom.Element) cell.getElementsByTagNameNS(ns, "p").item(0);
+                org.w3c.dom.Element run = paragraph.getOwnerDocument().createElementNS(ns, "w:r");
+                org.w3c.dom.Element text = paragraph.getOwnerDocument().createElementNS(ns, "w:t");
+                text.appendChild(paragraph.getOwnerDocument().createTextNode(String.valueOf(value.charAt(i)))) ;
+                run.appendChild(text); paragraph.appendChild(run);
+            }
+        }
+    }
+
+    private String birthSlots(String date, int count) {
+        String digits = date.replaceAll("[^0-9]", "");
+        if (date.matches("\\d{4}")) return " ".repeat(count - 4) + date;
+        Matcher parts = Pattern.compile("^(\\d{1,2})[/-](\\d{1,2})(?:[/-](\\d{4}))?$").matcher(date);
+        if (parts.matches()) {
+            digits = String.format("%02d%02d", Integer.parseInt(parts.group(1)), Integer.parseInt(parts.group(2)));
+            if (count >= 8 && parts.group(3) != null) digits += parts.group(3);
+        }
+        return digits.length() <= count ? digits : "";
     }
 
     private String replaceTokens(String before, Map<String, String> values) {

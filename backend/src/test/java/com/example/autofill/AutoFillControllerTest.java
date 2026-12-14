@@ -50,7 +50,7 @@ class AutoFillControllerTest {
             }
         }
         assertEquals(List.of("Benh_an_1_Alice.docx", "Benh_an_2_Bob.docx"), names);
-        assertEquals(List.of("Name: Alice", "Name: Bob"), contents);
+        assertEquals(List.of("Name: ALICE", "Name: BOB"), contents);
     }
 
     @Test
@@ -76,7 +76,7 @@ class AutoFillControllerTest {
         assertTrue(response.getContentType().contains("application/vnd.openxmlformats-officedocument.wordprocessingml.document"));
         assertTrue(response.getHeader("Content-Disposition").contains("attachment"));
         try (XWPFDocument result = new XWPFDocument(new ByteArrayInputStream(response.getContentAsByteArray()))) {
-            assertEquals("Họ và tên: Nguyễn Văn Mẫu", result.getParagraphs().get(0).getText());
+            assertEquals("Họ và tên: NGUYỄN VĂN MẪU", result.getParagraphs().get(0).getText());
         }
     }
 }

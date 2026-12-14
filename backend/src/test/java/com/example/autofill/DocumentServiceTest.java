@@ -13,6 +13,63 @@ class DocumentServiceTest {
     private final DocumentService service = new DocumentService();
 
     @Test
+    void marksOnlyMatchingGenderPictureWithoutChangingSharedImages() throws Exception {
+        var image = new java.awt.image.BufferedImage(20, 20, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        var graphics = image.createGraphics();
+        graphics.setColor(java.awt.Color.WHITE); graphics.fillRect(0, 0, 20, 20);
+        graphics.setColor(java.awt.Color.BLACK); graphics.drawRect(0, 0, 19, 19); graphics.dispose();
+        var output = new ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(image, "png", output);
+        byte[] blank = output.toByteArray();
+        for (String gender : new String[] {"Nam", "N\u1eef", "", "unknown"}) {
+            try (XWPFDocument document = new XWPFDocument()) {
+                var paragraph = document.createParagraph();
+                paragraph.createRun().setText("3. Gi\u1edbi: 1. Nam 2. N\u1eef");
+                for (int i = 0; i < 2; i++) paragraph.createRun().addPicture(new ByteArrayInputStream(blank),
+                    XWPFDocument.PICTURE_TYPE_PNG, "box.png", 192405, 192404);
+                document.createParagraph().createRun().addPicture(new ByteArrayInputStream(blank),
+                    XWPFDocument.PICTURE_TYPE_PNG, "other.png", 192405, 192404);
+                try (XWPFDocument filled = service.open(service.generate(document, Map.of("gioi_tinh", gender)))) {
+                    var runs = filled.getParagraphs().get(0).getRuns();
+                    for (int i = 0; i < 2; i++) {
+                        byte[] actual = runs.get(i + 1).getEmbeddedPictures().get(0).getPictureData().getData();
+                        boolean selected = gender.equals("Nam") && i == 0 || gender.equals("N\u1eef") && i == 1;
+                        assertEquals(!selected, java.util.Arrays.equals(blank, actual));
+                    }
+                    assertArrayEquals(blank, filled.getParagraphs().get(1).getRuns().get(0)
+                        .getEmbeddedPictures().get(0).getPictureData().getData());
+                }
+            }
+        }
+    }
+
+    @Test
+    void alignsYearToLastFourCellsAndDayMonthToFirstFour() throws Exception {
+        for (int count : new int[] {6, 8}) {
+            for (String date : new String[] {"1990", "2/3/1990"}) {
+                try (XWPFDocument document = new XWPFDocument()) {
+                    String ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+                    String cells = "<w:tc><w:tcPr><w:tcW w:w='312'/></w:tcPr><w:p/></w:tc>".repeat(count);
+                    String xml = "<w:r xmlns:w='" + ns + "'><w:pict><w:txbxContent><w:tbl><w:tr>" + cells
+                        + "</w:tr></w:tbl><w:p/></w:txbxContent></w:pict></w:r>";
+                    document.createParagraph().getCTP().addNewR().set(
+                        org.openxmlformats.schemas.wordprocessingml.x2006.main.CTR.Factory.parse(xml));
+                    try (XWPFDocument filled = service.open(service.generate(document, Map.of("ngay_sinh", date)))) {
+                        var nodes = ((org.w3c.dom.Element) filled.getDocument().getDomNode()).getElementsByTagNameNS(ns, "tc");
+                        StringBuilder actual = new StringBuilder();
+                        for (int i = 0; i < nodes.getLength(); i++) {
+                            var texts = ((org.w3c.dom.Element) nodes.item(i)).getElementsByTagNameNS(ns, "t");
+                            actual.append(texts.getLength() == 0 ? " " : texts.item(0).getFirstChild().getNodeValue());
+                        }
+                        assertEquals(date.equals("1990") ? " ".repeat(count - 4) + "1990"
+                            : count == 8 ? "02031990" : "0203  ", actual.toString());
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     void groupsFieldsByRomanNumberedHeadingsInTemplate() throws Exception {
         try (XWPFDocument document = new XWPFDocument()) {
             document.createParagraph().createRun().setText("I. Hành chính");
@@ -102,7 +159,7 @@ class DocumentServiceTest {
                 "qua_trinh_benh_ly", "Viêm họng", "benh_su", "Viêm họng"));
             try (XWPFDocument filled = new XWPFDocument(new ByteArrayInputStream(result))) {
                 String text = filled.getParagraphs().stream().map(p -> p.getText()).reduce("", (a, b) -> a + b);
-                assertTrue(text.contains("Nguyễn Văn A"));
+                assertTrue(text.contains("NGUYỄN VĂN A"));
                 assertTrue(text.contains("Đau họng"));
                 assertTrue(text.contains("Viêm họng"));
                 assertTrue(text.contains("Bệnh sử:Viêm họng"));
@@ -129,7 +186,7 @@ class DocumentServiceTest {
             assertEquals(2, service.fields(document).size());
             byte[] result = service.generate(document, Map.of("ho_ten", "Nguyễn Văn A", "chan_doan_ban_dau", "Viêm họng"));
             try (XWPFDocument filled = new XWPFDocument(new ByteArrayInputStream(result))) {
-                assertEquals("Bệnh nhân: Nguyễn Văn A; chẩn đoán: Viêm họng", filled.getParagraphs().get(0).getText());
+                assertEquals("Bệnh nhân: NGUYỄN VĂN A; chẩn đoán: Viêm họng", filled.getParagraphs().get(0).getText());
             }
         }
     }
@@ -163,7 +220,7 @@ class DocumentServiceTest {
                 service.fields(document).stream().map(DocumentService.Field::name).toList());
             byte[] result = service.generate(document, Map.of("ho_ten", "Nguyễn Văn A", "nghe_nghiep", "Bác sĩ"));
             try (XWPFDocument filled = service.open(result)) {
-                assertEquals("Họ tên: Nguyễn Văn A", filled.getParagraphs().get(0).getText());
+                assertEquals("Họ tên: NGUYỄN VĂN A", filled.getParagraphs().get(0).getText());
                 assertTrue(filled.getParagraphs().get(1).getText().contains("Bác sĩ"));
             }
         }
@@ -185,7 +242,7 @@ class DocumentServiceTest {
             try (XWPFDocument filled = service.open(result)) {
                 assertEquals("MÃ BN: BN123", filled.getParagraphs().get(0).getText());
                 assertEquals("SỐ HSBA: HS456", filled.getParagraphs().get(1).getText());
-                assertTrue(filled.getParagraphs().get(2).getText().contains("Họ và tên (In hoa): Nguyễn Văn A"));
+                assertTrue(filled.getParagraphs().get(2).getText().contains("Họ và tên (In hoa): NGUYỄN VĂN A"));
                 assertTrue(filled.getParagraphs().get(2).getText().contains("Sinh ngày: 01/01/1990"));
             }
         }
@@ -214,7 +271,7 @@ class DocumentServiceTest {
             document.createParagraph().createRun().setText("Họ và tên (In hoa): {{ho_ten}}");
             byte[] result = service.generate(document, Map.of("ho_ten", "Nguyễn Văn A"));
             try (XWPFDocument filled = service.open(result)) {
-                assertEquals("Họ và tên (In hoa): Nguyễn Văn A", filled.getParagraphs().get(0).getText());
+                assertEquals("Họ và tên (In hoa): NGUYỄN VĂN A", filled.getParagraphs().get(0).getText());
             }
         }
     }
