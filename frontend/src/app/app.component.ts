@@ -1,9 +1,8 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, signal } from '@angular/core';
+import { Component, OnInit, computed, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
-import { renderAsync } from 'docx-preview';
 
 interface Field { name: string; label: string; section: string; }
 interface SourceColumn extends Field { mappedNames: string[]; }
@@ -18,16 +17,7 @@ type Patient = Record<string, string>;
   templateUrl: './app.component.html',
   styleUrl: './app.component.css'
 })
-export class AppComponent implements OnInit, OnDestroy {
-  @ViewChild('previewDialog', {static: true}) previewDialog!: ElementRef<HTMLDialogElement>;
-  @ViewChild('testButton', {static: true}) testButton!: ElementRef<HTMLButtonElement>;
-  @ViewChild('previewFrame', {static: true}) previewFrame!: ElementRef<HTMLIFrameElement>;
-  readonly previewRendering = signal(false);
-  readonly previewError = signal('');
-  readonly previewName = signal('');
-  private previewBlob?: Blob;
-  private previewSnapshot = '';
-  private readonly recentPreviews = new Map<string, {docx: Blob; name: string; created: number}>();
+export class AppComponent implements OnInit {
   readonly documents = signal<StoredDocument[]>([]);
   readonly documentId = signal<number | undefined>(undefined);
   readonly detail = signal<DocumentDetail | undefined>(undefined);
@@ -69,104 +59,8 @@ export class AppComponent implements OnInit, OnDestroy {
 
   constructor(private http: HttpClient) {}
 
-  ngOnDestroy(): void { this.clearPreview(); this.recentPreviews.clear(); }
-
-  closePreview(): void {
-    this.previewDialog.nativeElement.close();
-    this.testButton.nativeElement.focus();
-  }
-
-  private clearPreview(): void {
-    if (this.previewDialog?.nativeElement.open) this.previewDialog.nativeElement.close();
-    this.previewFrame?.nativeElement.contentDocument?.body?.replaceChildren();
-    this.previewBlob = undefined;
-    this.previewSnapshot = '';
-  }
-
   private trimmedValues(values: Patient): Patient {
     return Object.fromEntries(Object.entries(values).map(([name, value]) => [name, value.trim()]));
-  }
-
-  private snapshot(): string { return JSON.stringify([this.documentId(), this.trimmedValues(this.values())]); }
-
-  async testDocument(): Promise<void> {
-    if (!this.documentId() || this.busy()) return;
-    const snapshot = this.snapshot();
-    if (snapshot === this.previewSnapshot && this.previewBlob) {
-      this.previewDialog.nativeElement.showModal();
-      return;
-    }
-    this.clearPreview();
-    const now = Date.now();
-    for (const [key, value] of this.recentPreviews) {
-      if (now - value.created >= 5 * 60_000) this.recentPreviews.delete(key);
-    }
-    this.busy.set(true);
-    this.previewError.set('');
-    this.previewRendering.set(true);
-    this.loadingMessage.set('Đang tạo bản kiểm thử...');
-    try {
-      this.previewName.set(this.values()['ho_ten'] || 'Bệnh án');
-      this.previewDialog.nativeElement.showModal();
-      const cached = this.recentPreviews.get(snapshot);
-      let docx: Blob;
-      if (cached) {
-        this.recentPreviews.delete(snapshot);
-        this.recentPreviews.set(snapshot, cached);
-        docx = cached.docx;
-      } else {
-        const form = new FormData();
-        form.append('documentId', String(this.documentId()));
-        form.append('values', JSON.stringify(this.trimmedValues(this.values())));
-        docx = await firstValueFrom(this.http.post('/api/generate', form, {responseType: 'blob'}));
-        const signature = new Uint8Array(await docx.slice(0, 2).arrayBuffer());
-        if (signature[0] !== 0x50 || signature[1] !== 0x4b) throw new Error('File DOCX không hợp lệ.');
-      }
-      if (snapshot !== this.snapshot() || !this.previewDialog.nativeElement.open) return;
-      const name = this.values()['ho_ten'] || 'Bệnh án';
-      await this.openPreview(snapshot, docx, name);
-      this.recentPreviews.set(snapshot, {docx, name, created: Date.now()});
-      while (this.recentPreviews.size > 3 || [...this.recentPreviews.values()].reduce((sum, item) => sum + item.docx.size, 0) > 8 * 1024 * 1024)
-        this.recentPreviews.delete(this.recentPreviews.keys().next().value!);
-      this.status.set('Đã mở bản kiểm thử DOCX.');
-    } catch (error) {
-      await this.showError(error);
-      this.previewError.set(this.status());
-    } finally { this.previewRendering.set(false); this.busy.set(false); }
-  }
-
-  private async openPreview(snapshot: string, docx: Blob, name: string): Promise<void> {
-    this.previewName.set(name);
-    this.previewRendering.set(true);
-    const iframe = this.previewFrame.nativeElement;
-    if (!iframe.contentDocument?.body) {
-      await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => { iframe.removeEventListener('load', loaded); reject(new Error('Khung xem chưa sẵn sàng. Vui lòng thử lại.')); }, 10000);
-        const loaded = () => { clearTimeout(timer); resolve(); };
-        iframe.addEventListener('load', loaded, {once: true});
-        if (iframe.contentDocument?.body) { iframe.removeEventListener('load', loaded); loaded(); }
-      });
-    }
-    const frame = iframe.contentDocument;
-    if (!frame) throw new Error('Không mở được khung xem DOCX.');
-    frame.body.replaceChildren();
-    frame.head.replaceChildren();
-    const style = frame.createElement('style');
-    style.textContent = 'body{margin:0;background:#e5e7eb} .docx-wrapper{padding:16px!important}';
-    frame.head.appendChild(style);
-    const content = frame.createElement('div');
-    frame.body.appendChild(content);
-    await renderAsync(await docx.arrayBuffer(), content, frame.head, {
-      useBase64URL: true, ignoreLastRenderedPageBreak: true, ignoreHeight: true,
-      experimental: true, renderAltChunks: false,
-    });
-    for (const link of Array.from(frame.querySelectorAll('a'))) {
-      link.setAttribute('target', '_blank');
-      link.setAttribute('rel', 'noopener noreferrer');
-    }
-    this.previewBlob = docx;
-    this.previewSnapshot = snapshot;
-    this.previewRendering.set(false);
   }
 
   ngOnInit(): void { void this.loadDocuments(); }
@@ -191,9 +85,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.status.set('Đang lưu mẫu Word và tạo phiên bản...');
     try {
       const form = new FormData(); form.append('template', file);
-      const detail = await firstValueFrom(this.http.post<DocumentDetail>('/api/documents', form));
-      this.recentPreviews.clear();
-      this.detail.set(detail);
+      const detail = await firstValueFrom(this.http.post<DocumentDetail>('/api/documents', form));      this.detail.set(detail);
       this.documentId.set(detail.id);
       this.selectPatient();
       this.documents.set(await firstValueFrom(this.http.get<StoredDocument[]>('/api/documents')));
@@ -223,9 +115,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.loadingMessage.set('Đang đọc danh sách bệnh nhân...');
     try {
       const form = new FormData(); form.append('file', file);
-      const result = await firstValueFrom(this.http.post<{rows: Patient[]; columns: SourceColumn[]}>('/api/patients', form));
-      this.recentPreviews.clear();
-      this.rows.set(result.rows.map(row => this.trimmedValues(row)));
+      const result = await firstValueFrom(this.http.post<{rows: Patient[]; columns: SourceColumn[]}>('/api/patients', form));      this.rows.set(result.rows.map(row => this.trimmedValues(row)));
       this.sourceColumns.set(result.columns);
       this.selected.set(0);
       this.patientPage.set(0);
@@ -235,9 +125,7 @@ export class AppComponent implements OnInit, OnDestroy {
     finally { this.busy.set(false); }
   }
 
-  selectPatient(): void {
-    this.clearPreview();
-    this.userFields.set(new Set());
+  selectPatient(): void {    this.userFields.set(new Set());
     if (!Number.isInteger(this.selected()) || this.selected() < 0 || this.selected() >= this.rows().length) this.selected.set(0);
     const page = Math.floor(this.selected() / this.patientPageSize);
     if (page !== this.patientPage()) {
@@ -251,9 +139,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.values.set(values);
   }
 
-  updateValue(name: string, value: string): void {
-    this.clearPreview();
-    this.userFields.update(fields => new Set([...fields, name]));
+  updateValue(name: string, value: string): void {    this.userFields.update(fields => new Set([...fields, name]));
     this.values.update(current => {
       const updated = {...current, [name]: value};
       if (name === 'ngay_sinh' && this.detail()?.fields.some(field => field.name === 'tuoi'))
@@ -304,8 +190,7 @@ export class AppComponent implements OnInit, OnDestroy {
       const form = new FormData();
       form.append('documentId', String(this.documentId()));
       form.append('values', JSON.stringify(this.trimmedValues(this.values())));
-      const response = this.previewSnapshot === this.snapshot() && this.previewBlob
-        ? this.previewBlob : await firstValueFrom(this.http.post('/api/generate', form, {responseType: 'blob'}));
+      const response = await firstValueFrom(this.http.post('/api/generate', form, {responseType: 'blob'}));
       if (!response.size) throw new Error('File Word trả về rỗng.');
       const signature = new Uint8Array(await response.slice(0, 2).arrayBuffer());
       if (signature[0] !== 0x50 || signature[1] !== 0x4b)
