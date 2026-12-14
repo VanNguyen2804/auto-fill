@@ -2,14 +2,20 @@
   "name": "auto-fill-frontend",
   "version": "1.0.0",
   "private": true,
-  "engines": {"node": "^22.22.3 || ^24.15.0 || >=26.0.0"},
-  "scripts": {"start": "ng serve --proxy-config proxy.conf.json", "build": "ng build"},
+  "engines": {
+    "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
+  },
+  "scripts": {
+    "start": "ng serve --proxy-config proxy.conf.json",
+    "build": "ng build"
+  },
   "dependencies": {
     "@angular/common": "^22.3.3",
     "@angular/compiler": "^22.3.3",
     "@angular/core": "^22.3.3",
     "@angular/forms": "^22.3.3",
     "@angular/platform-browser": "^22.3.3",
+    "docx-preview": "^0.4.1",
     "rxjs": "~7.8.2",
     "tslib": "^2.6.2",
     "zone.js": "~0.15.1"

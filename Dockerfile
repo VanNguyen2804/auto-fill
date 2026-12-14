@@ -1,7 +1,8 @@
+# syntax=docker/dockerfile:1
 FROM node:22.22.3-slim AS frontend-builder
 WORKDIR /app/frontend
 COPY frontend/package*.json ./
-RUN npm ci
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
@@ -10,11 +11,9 @@ WORKDIR /app/backend
 COPY backend/pom.xml ./
 COPY backend/src ./src
 COPY --from=frontend-builder /app/frontend/dist/auto-fill/browser/ ./src/main/resources/static/
-RUN mvn clean package -DskipTests -B
+RUN --mount=type=cache,target=/root/.m2 mvn package -DskipTests -B
 
 FROM eclipse-temurin:17-jre-jammy
-RUN apt-get update && apt-get install -y --no-install-recommends libreoffice-writer fonts-liberation \
-    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=backend-builder /app/backend/target/autofill-*.jar ./app.jar
 ENV PORT=10000

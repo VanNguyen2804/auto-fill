@@ -92,11 +92,11 @@
   <div class="preview-toolbar">
     <div><h2 id="preview-title">Kiểm thử file DOCX</h2><p>{{previewName()}}</p></div>
     <div class="preview-actions">
-      <a *ngIf="previewLink()" [href]="previewLink()" target="_blank" rel="noopener">Mở toàn màn hình</a>
       <button type="button" (click)="download()" [disabled]="busy()">Tải bệnh án .docx</button>
       <button type="button" (click)="closePreview()" aria-label="Đóng bản kiểm thử">Đóng</button>
     </div>
   </div>
-  <p class="preview-hint">Xem toàn bộ các trang bên dưới. Nếu trình duyệt không hiển thị, chọn “Mở toàn màn hình”.</p>
-  <iframe *ngIf="previewUrl()" [src]="previewUrl()" title="Toàn bộ bệnh án đã điền"></iframe>
+  <p class="preview-hint">Bản xem nhanh DOCX có thể khác bố cục trong Word. File tải xuống giữ nguyên định dạng DOCX.</p>
+  <p *ngIf="previewRendering()" class="preview-hint" role="status">Đang dựng bản xem DOCX...</p>
+  <iframe #previewFrame sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" title="Toàn bộ bệnh án đã điền"></iframe>
 </dialog>

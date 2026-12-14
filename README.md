@@ -4,9 +4,9 @@
 
 ## Dữ liệu và mẫu Word
 
-Nút **Kiểm thử** mở bản xem toàn bộ bệnh án đã điền trong hộp thoại, không bắt buộc trước khi tải Word. Bản xem được chuyển sang PDF trên máy chủ; nút tải trong hộp thoại dùng đúng file DOCX đã tạo. Khi đổi mẫu, bệnh nhân hoặc sửa dữ liệu, bản xem cũ được xóa và lần kiểm thử tiếp theo sẽ tạo lại.
+Nút **Kiểm thử** tạo DOCX bằng API /api/generate và dựng bản xem ngay trên trình duyệt bằng docx-preview, trong iframe sandbox. Không chuyển PDF, không gửi file đến dịch vụ xem tài liệu bên ngoài, không cần LibreOffice hay Microsoft Word trên máy chủ. Docker đã bỏ bước cài LibreOffice. Bản xem bao gồm toàn bộ nội dung; bố cục, hộp văn bản nổi và ngắt trang có thể khác Word. Nút tải trong hộp thoại dùng đúng file DOCX đã xem; nút tải trực tiếp vẫn hoạt động độc lập.
 
-Docker đã cài LibreOffice để chuyển PDF. Khi chạy backend trực tiếp trên Linux/macOS, cài LibreOffice và bảo đảm `soffice` có trong PATH, hoặc đặt `preview.office-executable` thành đường dẫn tới chương trình. Trên Windows, mặc định dùng Microsoft Word đã cài; để dùng LibreOffice, cấu hình đường dẫn đầy đủ tới `soffice.com`. Chuyển đổi có giới hạn 60 giây, file tạm được xóa sau khi hoàn tất. Font có trên máy chủ ảnh hưởng tới cách hiển thị PDF; cài Times New Roman trên máy chủ nếu cần khớp font với Word.
+Trình duyệt giữ tối đa 3 DOCX vừa kiểm thử (tổng tối đa 8 MiB), tái sử dụng trong 5 phút khi mẫu và dữ liệu không đổi. Cache chỉ nằm trong bộ nhớ, bị xóa khi tải danh sách/mẫu mới hoặc đóng ứng dụng. Docker dùng BuildKit cache mount cho npm và Maven để tái sử dụng gói tải về giữa các lần build khi builder hỗ trợ cache.
 
 Dòng đầu trong Excel/CSV là tên cột, mỗi dòng sau là một bệnh nhân. JSON chấp nhận một object hoặc mảng object. Tên cột tiếng Việt như `Họ và tên`, `Ngày sinh`, `Chẩn đoán ban đầu` được chuẩn hóa thành mã trường.
 

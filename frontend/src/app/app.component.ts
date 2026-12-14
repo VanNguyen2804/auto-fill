@@ -1,7 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, signal } from '@angular/core';
-import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 
@@ -21,11 +20,12 @@ type Patient = Record<string, string>;
 export class AppComponent implements OnInit, OnDestroy {
   @ViewChild('previewDialog', {static: true}) previewDialog!: ElementRef<HTMLDialogElement>;
   @ViewChild('testButton', {static: true}) testButton!: ElementRef<HTMLButtonElement>;
-  readonly previewUrl = signal<SafeResourceUrl | null>(null);
-  readonly previewLink = signal('');
+  @ViewChild('previewFrame', {static: true}) previewFrame!: ElementRef<HTMLIFrameElement>;
+  readonly previewRendering = signal(false);
   readonly previewName = signal('');
   private previewBlob?: Blob;
   private previewSnapshot = '';
+  private readonly recentPreviews = new Map<string, {docx: Blob; name: string; created: number}>();
   readonly documents = signal<StoredDocument[]>([]);
   readonly documentId = signal<number | undefined>(undefined);
   readonly detail = signal<DocumentDetail | undefined>(undefined);
@@ -65,9 +65,9 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly busy = signal(false);
   readonly loadingMessage = signal('');
 
-  constructor(private http: HttpClient, private sanitizer: DomSanitizer) {}
+  constructor(private http: HttpClient) {}
 
-  ngOnDestroy(): void { this.clearPreview(); }
+  ngOnDestroy(): void { this.clearPreview(); this.recentPreviews.clear(); }
 
   closePreview(): void {
     this.previewDialog.nativeElement.close();
@@ -76,9 +76,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private clearPreview(): void {
     if (this.previewDialog?.nativeElement.open) this.previewDialog.nativeElement.close();
-    this.previewUrl.set(null);
-    if (this.previewLink()) URL.revokeObjectURL(this.previewLink());
-    this.previewLink.set('');
+    this.previewFrame?.nativeElement.contentDocument?.body.replaceChildren();
     this.previewBlob = undefined;
     this.previewSnapshot = '';
   }
@@ -92,33 +90,70 @@ export class AppComponent implements OnInit, OnDestroy {
   async testDocument(): Promise<void> {
     if (!this.documentId() || this.busy()) return;
     const snapshot = this.snapshot();
-    if (snapshot === this.previewSnapshot && this.previewUrl()) {
+    if (snapshot === this.previewSnapshot && this.previewBlob) {
       this.previewDialog.nativeElement.showModal();
       return;
     }
     this.clearPreview();
+    const now = Date.now();
+    for (const [key, value] of this.recentPreviews) {
+      if (now - value.created >= 5 * 60_000) this.recentPreviews.delete(key);
+    }
     this.busy.set(true);
-    this.loadingMessage.set('Đang tạo bản kiểm thử toàn bộ bệnh án...');
+    this.loadingMessage.set('Đang tạo bản kiểm thử...');
     try {
-      const form = new FormData();
-      form.append('documentId', String(this.documentId()));
-      form.append('values', JSON.stringify(this.trimmedValues(this.values())));
-      const docx = await firstValueFrom(this.http.post('/api/generate', form, {responseType: 'blob'}));
-      const preview = new FormData();
-      preview.append('document', docx, 'preview.docx');
-      const pdf = await firstValueFrom(this.http.post('/api/preview', preview, {responseType: 'blob'}));
-      if (!pdf.size || !pdf.type.includes('application/pdf')) throw new Error('Không nhận được bản xem thử hợp lệ.');
+      const cached = this.recentPreviews.get(snapshot);
+      let docx: Blob;
+      if (cached) {
+        this.recentPreviews.delete(snapshot);
+        this.recentPreviews.set(snapshot, cached);
+        docx = cached.docx;
+      } else {
+        const form = new FormData();
+        form.append('documentId', String(this.documentId()));
+        form.append('values', JSON.stringify(this.trimmedValues(this.values())));
+        docx = await firstValueFrom(this.http.post('/api/generate', form, {responseType: 'blob'}));
+        const signature = new Uint8Array(await docx.slice(0, 2).arrayBuffer());
+        if (signature[0] !== 0x50 || signature[1] !== 0x4b) throw new Error('File DOCX không hợp lệ.');
+      }
       if (snapshot !== this.snapshot()) return;
-      this.previewBlob = docx;
-      this.previewSnapshot = snapshot;
-      this.previewName.set(this.values()['ho_ten'] || 'Bệnh án');
-      const url = URL.createObjectURL(pdf);
-      this.previewLink.set(url);
-      this.previewUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(url));
-      this.previewDialog.nativeElement.showModal();
-      this.status.set('Đã mở bản kiểm thử của toàn bộ file Word.');
-    } catch (error) { await this.showError(error); }
-    finally { this.busy.set(false); }
+      const name = this.values()['ho_ten'] || 'Bệnh án';
+      await this.openPreview(snapshot, docx, name);
+      this.recentPreviews.set(snapshot, {docx, name, created: Date.now()});
+      while (this.recentPreviews.size > 3 || [...this.recentPreviews.values()].reduce((sum, item) => sum + item.docx.size, 0) > 8 * 1024 * 1024)
+        this.recentPreviews.delete(this.recentPreviews.keys().next().value!);
+      this.status.set('Đã mở bản kiểm thử DOCX.');
+    } catch (error) {
+      this.clearPreview();
+      await this.showError(error);
+    } finally { this.previewRendering.set(false); this.busy.set(false); }
+  }
+
+  private async openPreview(snapshot: string, docx: Blob, name: string): Promise<void> {
+    this.previewName.set(name);
+    this.previewRendering.set(true);
+    this.previewDialog.nativeElement.showModal();
+    const frame = this.previewFrame.nativeElement.contentDocument;
+    if (!frame) throw new Error('Không mở được khung xem DOCX.');
+    frame.body.replaceChildren();
+    frame.head.replaceChildren();
+    const style = frame.createElement('style');
+    style.textContent = 'body{margin:0;background:#e5e7eb} .docx-wrapper{padding:16px!important}';
+    frame.head.appendChild(style);
+    const content = frame.createElement('div');
+    frame.body.appendChild(content);
+    const {renderAsync} = await import('docx-preview');
+    await renderAsync(await docx.arrayBuffer(), content, frame.head, {
+      useBase64URL: true, ignoreLastRenderedPageBreak: true, ignoreHeight: true,
+      experimental: true, renderAltChunks: false,
+    });
+    for (const link of Array.from(frame.querySelectorAll('a'))) {
+      link.setAttribute('target', '_blank');
+      link.setAttribute('rel', 'noopener noreferrer');
+    }
+    this.previewBlob = docx;
+    this.previewSnapshot = snapshot;
+    this.previewRendering.set(false);
   }
 
   ngOnInit(): void { void this.loadDocuments(); }
@@ -144,6 +179,7 @@ export class AppComponent implements OnInit, OnDestroy {
     try {
       const form = new FormData(); form.append('template', file);
       const detail = await firstValueFrom(this.http.post<DocumentDetail>('/api/documents', form));
+      this.recentPreviews.clear();
       this.detail.set(detail);
       this.documentId.set(detail.id);
       this.selectPatient();
@@ -175,6 +211,7 @@ export class AppComponent implements OnInit, OnDestroy {
     try {
       const form = new FormData(); form.append('file', file);
       const result = await firstValueFrom(this.http.post<{rows: Patient[]; columns: SourceColumn[]}>('/api/patients', form));
+      this.recentPreviews.clear();
       this.rows.set(result.rows.map(row => this.trimmedValues(row)));
       this.sourceColumns.set(result.columns);
       this.selected.set(0);
