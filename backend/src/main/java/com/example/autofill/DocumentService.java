@@ -265,7 +265,13 @@ public class DocumentService {
                 g.drawImage(original, 0, 0, width, height, null);
                 g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
                 g.setColor(java.awt.Color.BLACK);
-                g.setFont(new java.awt.Font("Serif", java.awt.Font.PLAIN, height / 3));
+                XWPFRun reference = formattingRun(document, "Tuổi");
+                String family = reference == null || reference.getFontFamily() == null ? "Times New Roman" : reference.getFontFamily();
+                double points = reference == null || reference.getFontSizeAsDouble() == null ? 12 : reference.getFontSizeAsDouble();
+                int style = reference == null ? java.awt.Font.PLAIN
+                    : (reference.isBold() ? java.awt.Font.BOLD : 0) | (reference.isItalic() ? java.awt.Font.ITALIC : 0);
+                double pictureHeightPoints = picture.getCTPicture().getSpPr().getXfrm().getExt().getCy() / 12700.0;
+                g.setFont(new java.awt.Font(family, style, Math.max(1, (int) Math.round(points * height / pictureHeightPoints))));
                 String digits = String.format(java.util.Locale.ROOT, "%02d", Integer.parseInt(age));
                 for (int i = 0; i < 2; i++) {
                     String digit = digits.substring(i, i + 1);
@@ -315,7 +321,7 @@ public class DocumentService {
                     var cell = (org.w3c.dom.Element) template.cloneNode(true);
                     ((org.w3c.dom.Element) cell.getElementsByTagNameNS(ns, "tcW").item(0)).setAttributeNS(ns, "w:w",
                         Integer.toString(totalWidth * part.length() / card.length()));
-                    setBoxText(cell, part, ns);
+                    setBoxText(cell, part, ns, formattingRun(document, "Số thẻ BHYT"));
                     row.appendChild(cell);
                     slots.add(cell);
                 }
@@ -336,12 +342,26 @@ public class DocumentService {
             } else if (slots.size() == 2) value = values.get("tuoi");
             if (value == null || value.isBlank()) continue;
             for (int i = 0; i < Math.min(slots.size(), value.length()); i++) {
-                setBoxText(slots.get(i), String.valueOf(value.charAt(i)), ns);
+                setBoxText(slots.get(i), String.valueOf(value.charAt(i)), ns,
+                    formattingRun(document, slots.size() == 2 ? "Tuổi" : "Sinh ngày:"));
             }
         }
     }
 
-    private void setBoxText(org.w3c.dom.Element cell, String value, String ns) {
+    private XWPFRun formattingRun(XWPFDocument document, String label) {
+        for (var paragraph : paragraphs(document)) {
+            Matcher match = anchorPattern(label).matcher(paragraph.getText());
+            if (!match.find()) continue;
+            int position = 0;
+            for (var run : paragraph.getRuns()) {
+                position += run.text().length();
+                if (position >= match.end() && !run.text().isBlank()) return run;
+            }
+        }
+        return null;
+    }
+
+    private void setBoxText(org.w3c.dom.Element cell, String value, String ns, XWPFRun reference) {
         var properties = (org.w3c.dom.Element) cell.getElementsByTagNameNS(ns, "tcPr").item(0);
         if (properties != null) {
             var existing = properties.getElementsByTagNameNS(ns, "tcBorders");
@@ -370,13 +390,20 @@ public class DocumentService {
         jc.setAttributeNS(ns, "w:val", "center");
         ppr.appendChild(jc);
         var run = paragraph.getOwnerDocument().createElementNS(ns, "w:r");
-        var rpr = paragraph.getOwnerDocument().createElementNS(ns, "w:rPr");
-        for (String option : List.of("b", "i", "spacing", "sz")) {
-            var property = paragraph.getOwnerDocument().createElementNS(ns, "w:" + option);
-            property.setAttributeNS(ns, "w:val", option.equals("sz") ? "20" : "0");
-            rpr.appendChild(property);
+        if (reference != null) {
+            var sourceParagraph = reference.getParagraph();
+            var styles = ppr.getElementsByTagNameNS(ns, "pStyle");
+            while (styles.getLength() > 0) ppr.removeChild(styles.item(0));
+            if (sourceParagraph.getStyle() != null) {
+                var style = paragraph.getOwnerDocument().createElementNS(ns, "w:pStyle");
+                style.setAttributeNS(ns, "w:val", sourceParagraph.getStyle());
+                ppr.insertBefore(style, ppr.getFirstChild());
+            }
+            if (reference.getCTR().isSetRPr()) run.appendChild(reference.getCTR().getRPr().getDomNode().cloneNode(true));
+        } else {
+            var existingRunProperties = paragraph.getElementsByTagNameNS(ns, "rPr");
+            if (existingRunProperties.getLength() > 0) run.appendChild(existingRunProperties.item(0).cloneNode(true));
         }
-        run.appendChild(rpr);
         var text = paragraph.getOwnerDocument().createElementNS(ns, "w:t");
         text.setAttributeNS("http://www.w3.org/XML/1998/namespace", "xml:space", "preserve");
         text.appendChild(paragraph.getOwnerDocument().createTextNode(value));
