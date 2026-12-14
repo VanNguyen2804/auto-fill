@@ -13,6 +13,28 @@ class DocumentServiceTest {
     private final DocumentService service = new DocumentService();
 
     @Test
+    void usesTimesNewRoman11RegularForValuesAndKeepsLabelFormatting() throws Exception {
+        try (var document = new XWPFDocument()) {
+            var label = document.createParagraph().createRun();
+            label.setFontFamily("Arial");
+            label.setFontSize(14);
+            label.setBold(true);
+            label.setItalic(true);
+            label.setText("Name: {{ho_ten}}");
+            try (var filled = service.open(service.generate(document, Map.of("ho_ten", "Alice")))) {
+                var runs = filled.getParagraphs().get(0).getRuns();
+                assertEquals("Arial", runs.get(0).getFontFamily());
+                assertTrue(runs.get(0).isBold());
+                var value = runs.stream().filter(r -> r.text().contains("ALICE")).findFirst().orElseThrow();
+                assertEquals("Times New Roman", value.getFontFamily());
+                assertEquals(11.0, value.getFontSizeAsDouble());
+                assertFalse(value.isBold());
+                assertFalse(value.isItalic());
+            }
+        }
+    }
+
+    @Test
     void formatsVisitTimeIn24HoursAndPreservesTabsAndDrawings() throws Exception {
         for (var entry : Map.of("12:05 AM", "00:05", "12:05 PM", "12:05", "2:30:15 PM", "14:30:15").entrySet()) {
             try (var doc = new XWPFDocument()) {
@@ -22,7 +44,7 @@ class DocumentServiceTest {
                 p.createRun().setText("Time: {{thoi_gian_kham}}");
                 try (var filled = service.open(service.generate(doc, Map.of("ho_ten", "Alice", "thoi_gian_kham", entry.getKey())))) {
                     assertEquals("Name: ALICE\tTime: " + entry.getValue(), filled.getParagraphs().get(0).getText());
-                    assertEquals(1, filled.getParagraphs().get(0).getRuns().get(1).getCTR().sizeOfTabArray());
+                    assertEquals(1, filled.getParagraphs().get(0).getRuns().stream().mapToInt(r -> r.getCTR().sizeOfTabArray()).sum());
                 }
             }
         }
