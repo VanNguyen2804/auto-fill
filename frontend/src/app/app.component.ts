@@ -19,10 +19,10 @@ type Patient = Record<string, string>;
 })
 export class AppComponent implements OnInit {
   readonly fixedValues: Readonly<Record<string, string>> = {
-    ly_do_vao_vien: 'T?i kh?m',
-    qua_trinh_benh_ly: 'T?i kh?m',
-    kham_toan_than: 'B?nh t?nh, da ni?m h?ng.',
-    kham_cac_bo_phan: 'Tim ??u, ph?i ran th?, b?ng m?m'
+    ly_do_vao_vien: 'Tái khám',
+    qua_trinh_benh_ly: 'Tái khám',
+    kham_toan_than: 'Bệnh tỉnh, da niêm hồng.',
+    kham_cac_bo_phan: 'Tim đều, phổi ran thô, bụng mềm'
   };
   readonly documents = signal<StoredDocument[]>([]);
   readonly documentId = signal<number | undefined>(undefined);
@@ -139,7 +139,7 @@ export class AppComponent implements OnInit {
     }
     const row = this.rows()[this.selected()] ?? {};
     const values = Object.fromEntries((this.detail()?.fields ?? []).map(field =>
-      [field.name, row[field.name] || (field.name === 'quoc_tich' ? 'Việt Nam' : '')]));
+      [field.name, this.fixedValues[field.name] ?? (row[field.name] || (field.name === 'quoc_tich' ? 'Việt Nam' : ''))]));
     const age = this.ageFromBirth(values['ngay_sinh']);
     if (age && this.detail()?.fields.some(field => field.name === 'tuoi')) values['tuoi'] = age;
     this.values.set(values);
@@ -178,7 +178,7 @@ export class AppComponent implements OnInit {
   }
 
   fieldStatus(field: Field): string {
-    if (this.fixedValues[field.name] !== undefined) return 'M?c ??nh';
+    if (this.fixedValues[field.name] !== undefined) return 'Mặc định';
     if (this.userFields().has(field.name)) return 'Từ người dùng';
     const source = this.sourceValue(field).trim();
     const current = (this.values()[field.name] ?? '').trim();
