@@ -174,6 +174,10 @@ public class DocumentService {
     public byte[] generate(XWPFDocument document, Map<String, String> input) throws Exception {
         Map<String, String> values = new LinkedHashMap<>();
         input.forEach((k, v) -> values.put(PatientParser.key(k), v == null ? "" : v.trim()));
+        values.put("ly_do_vao_vien", "T?i kh?m");
+        values.put("qua_trinh_benh_ly", "T?i kh?m");
+        values.put("kham_toan_than", "B?nh t?nh, da ni?m h?ng.");
+        values.put("kham_cac_bo_phan", "Tim ??u, ph?i ran th?, b?ng m?m");
         values.computeIfPresent("ho_ten", (key, value) -> value.toUpperCase(java.util.Locale.forLanguageTag("vi-VN")));
         values.computeIfPresent("thoi_gian_kham", (key, value) -> time24(value));
         Matcher year = BIRTH_YEAR.matcher(values.getOrDefault("ngay_sinh", ""));

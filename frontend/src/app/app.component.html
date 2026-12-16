@@ -77,7 +77,7 @@
           <tr *ngFor="let field of section.fields; trackBy: trackField">
             <th scope="row">{{field.label}}<small>{{field.name}}</small></th>
             <td>{{sourceValue(field) || '—'}}</td>
-            <td><input [attr.aria-label]="'Giá trị ' + field.label" [ngModel]="values()[field.name]" (ngModelChange)="updateValue(field.name, $event)" autocomplete="off"></td>
+            <td><span *ngIf="fixedValues[field.name] !== undefined">{{values()[field.name]}}</span><input *ngIf="fixedValues[field.name] === undefined" [attr.aria-label]="'Giá trị ' + field.label" [ngModel]="values()[field.name]" (ngModelChange)="updateValue(field.name, $event)" autocomplete="off"></td>
             <td><span class="state" [class.missing]="!values()[field.name]?.trim()">{{fieldStatus(field)}}</span></td>
           </tr>
         </tbody>

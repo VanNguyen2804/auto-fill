@@ -18,6 +18,12 @@ type Patient = Record<string, string>;
   styleUrl: './app.component.css'
 })
 export class AppComponent implements OnInit {
+  readonly fixedValues: Readonly<Record<string, string>> = {
+    ly_do_vao_vien: 'T?i kh?m',
+    qua_trinh_benh_ly: 'T?i kh?m',
+    kham_toan_than: 'B?nh t?nh, da ni?m h?ng.',
+    kham_cac_bo_phan: 'Tim ??u, ph?i ran th?, b?ng m?m'
+  };
   readonly documents = signal<StoredDocument[]>([]);
   readonly documentId = signal<number | undefined>(undefined);
   readonly detail = signal<DocumentDetail | undefined>(undefined);
@@ -139,7 +145,8 @@ export class AppComponent implements OnInit {
     this.values.set(values);
   }
 
-  updateValue(name: string, value: string): void {    this.userFields.update(fields => new Set([...fields, name]));
+  updateValue(name: string, value: string): void {    if (this.fixedValues[name] !== undefined) return;
+    this.userFields.update(fields => new Set([...fields, name]));
     this.values.update(current => {
       const updated = {...current, [name]: value};
       if (name === 'ngay_sinh' && this.detail()?.fields.some(field => field.name === 'tuoi'))
@@ -171,6 +178,7 @@ export class AppComponent implements OnInit {
   }
 
   fieldStatus(field: Field): string {
+    if (this.fixedValues[field.name] !== undefined) return 'M?c ??nh';
     if (this.userFields().has(field.name)) return 'Từ người dùng';
     const source = this.sourceValue(field).trim();
     const current = (this.values()[field.name] ?? '').trim();
