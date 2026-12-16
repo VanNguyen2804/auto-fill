@@ -31,6 +31,21 @@ class DocumentServiceTest {
         assertTrue(uneven.subList(1, 5).stream().allMatch(part -> part.length() >= 3 && part.length() <= 4));
     }
 
+    @Test
+    void removesExistingDefaultOnHistoryContinuationAndKeepsVisitReason() throws Exception {
+        try (var document = new XWPFDocument()) {
+            document.createParagraph().createRun().setText("II. LÝ DO VÀO VIỆN:........");
+            document.createParagraph().createRun().setText("III. HỎI BỆNH:");
+            document.createParagraph().createRun().setText("1. Quá trình bệnh lý:........");
+            document.createParagraph().createRun().setText("........Tái khám........");
+            document.createParagraph().createRun().setText("2. Tiền sử bệnh:");
+            try (var filled = service.open(service.generate(document, Map.of()))) {
+                assertTrue(filled.getParagraphs().get(0).getText().contains("Tái khám"));
+                assertTrue(filled.getParagraphs().get(2).getText().contains("Tái khám"));
+                assertEquals("................", filled.getParagraphs().get(3).getText());
+            }
+        }
+    }
     private final DocumentService service = new DocumentService();
 
     @Test

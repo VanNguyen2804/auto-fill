@@ -210,6 +210,7 @@ public class DocumentService {
             if (!boxedBirth) insertAfterLabel(paragraph, before, "Tuổi", "tuoi", values.get("tuoi"));
             if (!boxedBirth) insertAfterLabel(paragraph, before, "Số thẻ BHYT", "so_the_bhyt", values.get("so_the_bhyt"));
         }
+        removeRepeatedHistoryDefault(document);
         for (var paragraph : paragraphs(document)) styleValues(paragraph, values, boxedBirth);
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             document.write(out);
@@ -282,6 +283,30 @@ public class DocumentService {
         }
     }
 
+    private void removeRepeatedHistoryDefault(XWPFDocument document) {
+        boolean inHistory = false;
+        boolean seen = false;
+        String value = "Tái khám";
+        for (var paragraph : paragraphs(document)) {
+            String text = paragraph.getText();
+            if (anchorPattern(ANCHORS.get("qua_trinh_benh_ly")).matcher(text).find()) {
+                inHistory = true;
+                seen = false;
+            } else if (inHistory && text.stripLeading().matches("(?:\\d+[.)]|[IVXLCDM]+\\.).*")) {
+                inHistory = false;
+            }
+            if (!inHistory) continue;
+            int index = text.indexOf(value);
+            if (index < 0) continue;
+            // A continuation containing only dotted writing space and the default
+            // may already be present in the uploaded template.
+            if (seen && text.replace(value, "").matches("[\\s.\\u2026]*")) {
+                replaceParagraph(paragraph, text.replace(value, ""));
+            } else {
+                seen = true;
+            }
+        }
+    }
     private String time24(String value) {
         Matcher matcher = Pattern.compile("(?i)(?<!\\d)(1[0-2]|0?[1-9]):([0-5]\\d)(?::([0-5]\\d))?\\s*([AP])\\.?M\\.?").matcher(value);
         StringBuilder result = new StringBuilder();
