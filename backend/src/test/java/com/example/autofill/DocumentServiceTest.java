@@ -10,6 +10,27 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
 
 class DocumentServiceTest {
+    @Test
+    void fillsExplicitHistoryTokenWithoutAlsoFillingDottedLabel() throws Exception {
+        try (var document = new XWPFDocument()) {
+            document.createParagraph().createRun().setText("1. Quá trình bệnh lý:..............");
+            document.createParagraph().createRun().setText("........{{qua_trinh_benh_ly}}........");
+            try (var filled = service.open(service.generate(document, Map.of()))) {
+                assertEquals("1. Quá trình bệnh lý:..............", filled.getParagraphs().get(0).getText());
+                assertEquals("........Tái khám........", filled.getParagraphs().get(1).getText());
+            }
+        }
+    }
+    @Test
+    void dividesHealthCardIntoFiveBoxesWithoutLosingDigits() {
+        var parts = DocumentService.healthCardParts("tn 47951960258537702025");
+        assertEquals(java.util.List.of("TN", "47951", "96025", "85377", "02025"), parts);
+        var uneven = DocumentService.healthCardParts("GD4010123456789");
+        assertEquals(5, uneven.size());
+        assertEquals("GD4010123456789", String.join("", uneven));
+        assertTrue(uneven.subList(1, 5).stream().allMatch(part -> part.length() >= 3 && part.length() <= 4));
+    }
+
     private final DocumentService service = new DocumentService();
 
     @Test

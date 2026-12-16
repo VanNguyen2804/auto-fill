@@ -189,11 +189,16 @@ public class DocumentService {
         }
         fillTextBoxes(document, values);
         fillAgePicture(document, values.get("tuoi"));
+        Set<String> tokenFields = new LinkedHashSet<>();
+        for (var paragraph : paragraphs(document)) {
+            Matcher tokens = TOKEN.matcher(paragraph.getText());
+            while (tokens.find()) tokenFields.add(tokens.group(1));
+        }
         boolean boxedBirth = document.getDocument().xmlText().contains("txbxContent");
         for (XWPFParagraph paragraph : paragraphs(document)) {
             markGenderPictures(document, paragraph, values.getOrDefault("gioi_tinh", ""));
             String before = paragraph.getText();
-            String after = replaceTokens(fillOriginal(before, values), values);
+            String after = replaceTokens(fillOriginal(before, values, tokenFields), values);
             if (!before.equals(after)) replaceParagraph(paragraph, after);
             insertAfterLabel(paragraph, before, "MÃ BN:", "ma_benh_nhan", values.get("ma_benh_nhan"));
             insertAfterLabel(paragraph, before, "SỐ HSBA:", "so_luu_tru", values.get("so_luu_tru"));
@@ -356,6 +361,19 @@ public class DocumentService {
         }
     }
 
+    static List<String> healthCardParts(String card) {
+        String compact = card.replaceAll("\\s+", "").toUpperCase(java.util.Locale.ROOT);
+        int prefixLength = compact.matches("^[A-Z]{2}.*") ? 2 : 0;
+        List<String> parts = new ArrayList<>();
+        parts.add(compact.substring(0, prefixLength));
+        String digits = compact.substring(prefixLength);
+        for (int i = 0; i < 4; i++) {
+            int start = i * digits.length() / 4;
+            int end = (i + 1) * digits.length() / 4;
+            parts.add(digits.substring(start, end));
+        }
+        return parts;
+    }
     private void fillTextBoxes(XWPFDocument document, Map<String, String> values) {
         org.w3c.dom.NodeList boxes = ((org.w3c.dom.Element) document.getDocument().getBody().getDomNode())
             .getElementsByTagNameNS("http://schemas.openxmlformats.org/wordprocessingml/2006/main", "txbxContent");
@@ -373,35 +391,9 @@ public class DocumentService {
             String value = null;
             if (slots.size() == 5 && !values.getOrDefault("so_the_bhyt", "").isBlank()) {
                 String card = values.get("so_the_bhyt").replaceAll("\\s+", "").toUpperCase(java.util.Locale.ROOT);
-                List<String> parts = new ArrayList<>();
-                int start = card.matches("^[A-Z]{2}.*") ? 2 : 0;
-                if (start == 2) parts.add(card.substring(0, 2));
-                for (int i = start; i < card.length(); i++) parts.add(card.substring(i, i + 1));
-                var row = slots.get(0).getParentNode();
-                var template = slots.get(0).cloneNode(true);
-                int totalWidth = 0;
-                for (var cell : slots) {
-                    totalWidth += Integer.parseInt(((org.w3c.dom.Element) cell.getElementsByTagNameNS(ns, "tcW").item(0)).getAttributeNS(ns, "w"));
-                    row.removeChild(cell);
-                }
-                slots.clear();
-                for (String part : parts) {
-                    var cell = (org.w3c.dom.Element) template.cloneNode(true);
-                    ((org.w3c.dom.Element) cell.getElementsByTagNameNS(ns, "tcW").item(0)).setAttributeNS(ns, "w:w",
-                        Integer.toString(totalWidth * part.length() / card.length()));
-                    setBoxText(cell, part, ns, formattingRun(document, "Số thẻ BHYT"));
-                    row.appendChild(cell);
-                    slots.add(cell);
-                }
-                var grids = box.getElementsByTagNameNS(ns, "tblGrid");
-                if (grids.getLength() > 0) {
-                    var grid = grids.item(0);
-                    while (grid.hasChildNodes()) grid.removeChild(grid.getFirstChild());
-                    for (String part : parts) {
-                        var col = box.getOwnerDocument().createElementNS(ns, "w:gridCol");
-                        col.setAttributeNS(ns, "w:w", Integer.toString(totalWidth * part.length() / card.length()));
-                        grid.appendChild(col);
-                    }
+                List<String> parts = healthCardParts(card);
+                for (int i = 0; i < slots.size(); i++) {
+                    setBoxText(slots.get(i), parts.get(i), ns, formattingRun(document, "Số thẻ BHYT"));
                 }
                 continue;
             }
@@ -500,7 +492,7 @@ public class DocumentService {
         return result.toString();
     }
 
-    private String fillOriginal(String before, Map<String, String> values) {
+    private String fillOriginal(String before, Map<String, String> values, Set<String> tokenFields) {
         String text = before;
         String visit = values.get("thoi_gian_kham");
         if (visit != null && !visit.isBlank()) {
@@ -509,6 +501,7 @@ public class DocumentService {
                 Matcher.quoteReplacement("Đến khám bệnh lúc: " + visit));
         }
         for (var entry : ANCHORS.entrySet()) {
+            if (tokenFields.contains(entry.getKey())) continue;
             String value = values.get(entry.getKey());
             if (value == null || value.isBlank()) continue;
             String anchor = entry.getValue();
@@ -540,7 +533,8 @@ public class DocumentService {
         Matcher dotted = Pattern.compile("([^:;\\n.]{2,}?)\\s*[:：]\\s*\\.{3,}").matcher(text);
         StringBuffer filled = new StringBuffer();
         while (dotted.find()) {
-            String value = values.get(fieldName(cleanLabel(dotted.group(1))));
+            String name = fieldName(cleanLabel(dotted.group(1)));
+            String value = tokenFields.contains(name) ? null : values.get(name);
             dotted.appendReplacement(filled, Matcher.quoteReplacement(value == null || value.isBlank()
                 ? dotted.group() : dotted.group().substring(0, dotted.group().indexOf("..." )).stripTrailing() + value));
         }
