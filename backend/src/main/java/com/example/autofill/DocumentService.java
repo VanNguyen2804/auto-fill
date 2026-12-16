@@ -530,7 +530,11 @@ public class DocumentService {
             String value = values.get(entry.getKey());
             if (value == null || value.isBlank()) continue;
             String anchor = entry.getValue();
-            text = text.replaceFirst(anchorPattern(anchor).pattern() + "\\s*\\.{3,}", Matcher.quoteReplacement(anchor + value));
+            Matcher writingSpace = Pattern.compile("(" + anchorPattern(anchor).pattern() + ")(\\s*)(\\.{3,})").matcher(text);
+            if (writingSpace.find()) {
+                String suffix = entry.getKey().equals("ly_do_vao_vien") ? " " + writingSpace.group(3) : "";
+                text = writingSpace.replaceFirst(Matcher.quoteReplacement(writingSpace.group(1) + " " + value + suffix));
+            }
         }
         String birthDate = values.get("ngay_sinh");
         if (birthDate != null && birthDate.matches("\\d{4}"))

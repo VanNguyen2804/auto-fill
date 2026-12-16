@@ -46,6 +46,16 @@ class DocumentServiceTest {
             }
         }
     }
+    @Test
+    void keepsDottedWritingSpaceAfterDefaultVisitReason() throws Exception {
+        try (var document = new XWPFDocument()) {
+            document.createParagraph().createRun().setText("II. LÝ DO VÀO VIỆN :........................");
+            try (var filled = service.open(service.generate(document, Map.of()))) {
+                assertEquals("II. LÝ DO VÀO VIỆN : Tái khám ........................",
+                    filled.getParagraphs().get(0).getText());
+            }
+        }
+    }
     private final DocumentService service = new DocumentService();
 
     @Test
