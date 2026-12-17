@@ -82,34 +82,18 @@ public class AutoFillController {
     }
 
     @PostMapping(value = "/api/generate", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<byte[]> generate(@RequestParam("documentId") long documentId,
+    public ResponseEntity<byte[]> generate(@RequestParam("documentId") long documentId, @RequestParam("treatmentDocumentId") long treatmentDocumentId,
                                            @RequestParam("values") String valuesJson) throws Exception {
         Map<String, String> values = mapper.readValue(valuesJson, new TypeReference<>() {});
         byte[] bytes;
         var stored = repository.find(documentId);
-        try (XWPFDocument document = documents.open(stored.content())) {
-            bytes = documents.generate(document, values);
-        }
+        bytes = documents.generateCombined(stored.content(), repository.find(treatmentDocumentId).content(), values);
         String name = values.getOrDefault("ho_ten", "benh_nhan").replaceAll("[^\\p{L}\\p{N}_-]+", "_");
         ContentDisposition disposition = ContentDisposition.attachment()
             .filename("Benh_an_" + name + ".docx", StandardCharsets.UTF_8).build();
         return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
             .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
             .body(bytes);
-    }
-
-    @PostMapping(value = "/api/generate/treatment", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<byte[]> generateTreatment(@RequestParam("values") String valuesJson,
-            @RequestParam("treatmentDocumentId") long treatmentDocumentId) throws Exception {
-        Map<String, String> values = mapper.readValue(valuesJson, new TypeReference<>() {});
-        try (var document = documents.open(repository.find(treatmentDocumentId).content())) {
-            String name = values.getOrDefault("ho_ten", "benh_nhan").replaceAll("[^\\p{L}\\p{N}_-]+", "_");
-            return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
-                    .filename("To_dieu_tri_" + name + ".docx", StandardCharsets.UTF_8).build().toString())
-                .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
-                .body(documents.generate(document, values));
-        }
     }
 
     @PostMapping(value = "/api/generate/zip", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -129,14 +113,7 @@ public class AutoFillController {
                     .replaceAll("[^\\p{L}\\p{N}_-]+", "_").replaceAll("^_+|_+$", "");
                 if (name.isBlank()) name = "benh_nhan";
                 zip.putNextEntry(new ZipEntry("Benh_an_" + (i + 1) + "_" + name + ".docx"));
-                try (XWPFDocument document = documents.open(template)) {
-                    zip.write(documents.generate(document, values));
-                }
-                zip.closeEntry();
-                zip.putNextEntry(new ZipEntry("To_dieu_tri_" + (i + 1) + "_" + name + ".docx"));
-                try (XWPFDocument document = documents.open(treatment)) {
-                    zip.write(documents.generate(document, values));
-                }
+                zip.write(documents.generateCombined(template, treatment, values));
                 zip.closeEntry();
             }
         }

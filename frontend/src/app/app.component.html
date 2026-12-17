@@ -57,9 +57,8 @@
   </div>
 
   <div class="download-bar">
-    <button type="button" [disabled]="busy() || !medicalDocumentId()" (click)="download()">Tải bệnh án .docx</button>
-    <button type="button" [disabled]="busy() || !treatmentDocumentId()" (click)="download(true)">Tải mẫu điều trị .docx</button>
-    <button type="button" [disabled]="busy() || !medicalDocumentId() || !treatmentDocumentId() || !rows().length" (click)="downloadZip()">Tải cả danh sách .zip ({{rows().length * 2}} file Word)</button>
+    <button type="button" [disabled]="busy() || !medicalDocumentId() || !treatmentDocumentId()" (click)="download()">Tải bệnh án và tờ điều trị .docx</button>
+    <button type="button" [disabled]="busy() || !medicalDocumentId() || !treatmentDocumentId() || !rows().length" (click)="downloadZip()">Tải cả danh sách .zip ({{rows().length}} file Word)</button>
     <p class="status" role="status">{{status()}}</p>
   </div>
 

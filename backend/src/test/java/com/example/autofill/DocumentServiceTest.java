@@ -11,6 +11,24 @@ import org.springframework.mock.web.MockMultipartFile;
 
 class DocumentServiceTest {
     @Test
+    void combinesTreatmentTablesAndStylesAfterMedicalDocument() throws Exception {
+        byte[] medical;
+        try (var doc = new XWPFDocument(); var out = new ByteArrayOutputStream()) {
+            doc.createParagraph().createRun().setText("Bệnh án {{ho_ten}}");
+            doc.write(out);
+            medical = out.toByteArray();
+        }
+        try (var stream = getClass().getResourceAsStream("/templates/treatment.docx");
+             var result = service.open(service.generateCombined(medical, stream.readAllBytes(),
+                 Map.of("ho_ten", "Nguyễn Văn A", "ma_benh_nhan", "BN123")))) {
+            assertEquals("Bệnh án NGUYỄN VĂN A", result.getParagraphs().get(0).getText());
+            assertTrue(result.getTables().size() >= 2);
+            assertTrue(result.getDocument().xmlText().contains("BN123"));
+            assertTrue(result.getDocument().xmlText().contains("DIỄN TIẾN BỆNH"));
+            assertTrue(result.getDocument().xmlText().contains("nextPage"));
+        }
+    }
+    @Test
     void fillsTreatmentFromExcelColumnLabels() throws Exception {
         byte[] excel;
         try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(); var out = new ByteArrayOutputStream()) {

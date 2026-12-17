@@ -27,6 +27,93 @@ import org.springframework.web.multipart.MultipartFile;
 
 @Service
 public class DocumentService {
+    public byte[] generateCombined(byte[] medical, byte[] treatment, Map<String, String> values) throws Exception {
+        byte[] first;
+        byte[] second;
+        try (var document = open(medical)) { first = generate(document, values); }
+        try (var document = open(treatment)) { second = generate(document, values); }
+        try (var target = open(first); var source = open(second); var out = new ByteArrayOutputStream()) {
+            var copied = new java.util.HashMap<String, org.apache.poi.openxml4j.opc.PackagePart>();
+            var relationships = new java.util.HashMap<String, String>();
+            for (var rel : source.getPackagePart().getRelationships()) {
+                if (rel.getRelationshipType().endsWith("/styles") || rel.getRelationshipType().endsWith("/numbering")) continue;
+                org.apache.poi.openxml4j.opc.PackageRelationship added;
+                if (rel.getTargetMode() == org.apache.poi.openxml4j.opc.TargetMode.EXTERNAL)
+                    added = target.getPackagePart().addExternalRelationship(rel.getTargetURI().toString(), rel.getRelationshipType());
+                else {
+                    var part = copyPart(source.getPackagePart().getRelatedPart(rel), target.getPackage(), copied);
+                    added = target.getPackagePart().addRelationship(part.getPartName(), org.apache.poi.openxml4j.opc.TargetMode.INTERNAL, rel.getRelationshipType());
+                }
+                relationships.put(rel.getId(), added.getId());
+            }
+            var body = (org.openxmlformats.schemas.wordprocessingml.x2006.main.CTBody) source.getDocument().getBody().copy();
+            remapRelationships(body.getDomNode(), relationships);
+            if (source.getStyles() != null) {
+                var styles = org.openxmlformats.schemas.wordprocessingml.x2006.main.StylesDocument.Factory
+                    .parse(source.getStyles().getPackagePart().getInputStream()).getStyles();
+                if (target.getStyles() == null) target.createStyles();
+                var ids = new java.util.HashMap<String, String>();
+                for (var style : styles.getStyleList()) ids.put(style.getStyleId(), "treatment_" + style.getStyleId());
+                remapStyles(body.getDomNode(), ids);
+                for (var style : styles.getStyleList()) {
+                    var copy = (org.openxmlformats.schemas.wordprocessingml.x2006.main.CTStyle) style.copy();
+                    copy.setStyleId(ids.get(style.getStyleId()));
+                    remapStyles(copy.getDomNode(), ids);
+                    target.getStyles().addStyle(new org.apache.poi.xwpf.usermodel.XWPFStyle(copy));
+                }
+            }
+            var targetBody = target.getDocument().getBody();
+            var boundary = target.createParagraph();
+            var section = boundary.getCTP().addNewPPr().addNewSectPr();
+            if (targetBody.isSetSectPr()) section.set(targetBody.getSectPr());
+            (section.isSetType() ? section.getType() : section.addNewType())
+                .setVal(org.openxmlformats.schemas.wordprocessingml.x2006.main.STSectionMark.NEXT_PAGE);
+            var parent = targetBody.getDomNode();
+            var finalSection = targetBody.isSetSectPr() ? targetBody.getSectPr().getDomNode() : null;
+            for (var node = body.getDomNode().getFirstChild(); node != null; node = node.getNextSibling()) {
+                if ("sectPr".equals(node.getLocalName())) continue;
+                parent.insertBefore(parent.getOwnerDocument().importNode(node, true), finalSection);
+            }
+            if (body.isSetSectPr()) targetBody.setSectPr(body.getSectPr());
+            target.write(out);
+            return out.toByteArray();
+        }
+    }
+
+    private void remapStyles(org.w3c.dom.Node node, Map<String, String> ids) {
+        if (node instanceof org.w3c.dom.Element element && Set.of("pStyle", "rStyle", "tblStyle", "basedOn", "next", "link").contains(element.getLocalName())) {
+            String ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+            String value = element.getAttributeNS(ns, "val");
+            if (ids.containsKey(value)) element.setAttributeNS(ns, "w:val", ids.get(value));
+        }
+        for (var child = node.getFirstChild(); child != null; child = child.getNextSibling()) remapStyles(child, ids);
+    }
+
+    private void remapRelationships(org.w3c.dom.Node node, Map<String, String> ids) {
+        if (node.hasAttributes()) for (int i = 0; i < node.getAttributes().getLength(); i++) {
+            var attr = node.getAttributes().item(i);
+            if ("http://schemas.openxmlformats.org/officeDocument/2006/relationships".equals(attr.getNamespaceURI()) && ids.containsKey(attr.getNodeValue()))
+                attr.setNodeValue(ids.get(attr.getNodeValue()));
+        }
+        for (var child = node.getFirstChild(); child != null; child = child.getNextSibling()) remapRelationships(child, ids);
+    }
+
+    private org.apache.poi.openxml4j.opc.PackagePart copyPart(org.apache.poi.openxml4j.opc.PackagePart source,
+            org.apache.poi.openxml4j.opc.OPCPackage target, Map<String, org.apache.poi.openxml4j.opc.PackagePart> copied) throws Exception {
+        String name = source.getPartName().getName();
+        if (copied.containsKey(name)) return copied.get(name);
+        var partName = org.apache.poi.openxml4j.opc.PackagingURIHelper.createPartName("/treatment" + name);
+        var part = target.createPart(partName, source.getContentType());
+        copied.put(name, part);
+        try (var in = source.getInputStream(); var out = part.getOutputStream()) { in.transferTo(out); }
+        for (var rel : source.getRelationships()) {
+            if (rel.getTargetMode() == org.apache.poi.openxml4j.opc.TargetMode.EXTERNAL)
+                part.addExternalRelationship(rel.getTargetURI().toString(), rel.getRelationshipType(), rel.getId());
+            else part.addRelationship(copyPart(source.getRelatedPart(rel), target, copied).getPartName(),
+                org.apache.poi.openxml4j.opc.TargetMode.INTERNAL, rel.getRelationshipType(), rel.getId());
+        }
+        return part;
+    }
     public record Field(String name, String label, String section) {
         public Field(String name, String label) { this(name, label, ""); }
     }

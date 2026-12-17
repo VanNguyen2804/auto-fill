@@ -48,13 +48,16 @@ class AutoFillControllerTest {
             while ((entry = zip.getNextEntry()) != null) {
                 names.add(entry.getName());
                 try (XWPFDocument document = new XWPFDocument(new ByteArrayInputStream(zip.readAllBytes()))) {
+                    assertEquals(3, document.getParagraphs().size());
+                    assertEquals(document.getParagraphs().get(0).getText(), document.getParagraphs().get(2).getText());
+                    assertEquals("nextPage", document.getParagraphs().get(1).getCTP().getPPr().getSectPr().getType().getVal().toString());
                     if (entry.getName().startsWith("Benh_an_")) contents.add(document.getParagraphs().get(0).getText());
                     else assertEquals(entry.getName().contains("Alice") ? "Name: ALICE" : "Name: BOB",
                         document.getParagraphs().get(0).getText());
                 }
             }
         }
-        assertEquals(List.of("Benh_an_1_Alice.docx", "To_dieu_tri_1_Alice.docx", "Benh_an_2_Bob.docx", "To_dieu_tri_2_Bob.docx"), names);
+        assertEquals(List.of("Benh_an_1_Alice.docx", "Benh_an_2_Bob.docx"), names);
         assertEquals(List.of("Name: ALICE", "Name: BOB"), contents);
     }
 
@@ -73,7 +76,7 @@ class AutoFillControllerTest {
         var mvc = MockMvcBuilders.standaloneSetup(new AutoFillController(
             new PatientParser(mapper), new DocumentService(), repository, mapper)).build();
         var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
-            .multipart("/api/generate/treatment")
+            .multipart("/api/generate").param("documentId", "8")
             .param("treatmentDocumentId", "8")
             .param("values", "{\"ho_ten\":\"Nguyễn Văn A\",\"ma_benh_nhan\":\"BN123\"}"))
             .andReturn().getResponse();
@@ -95,12 +98,13 @@ class AutoFillControllerTest {
         DocumentRepository repository = mock(DocumentRepository.class);
         when(repository.find(7)).thenReturn(new DocumentRepository.StoredDocument(
             7, "template.docx", 2, Instant.now(), template));
+        when(repository.find(8)).thenReturn(new DocumentRepository.StoredDocument(8, "treatment.docx", 1, Instant.now(), template));
         ObjectMapper mapper = new ObjectMapper();
         var controller = new AutoFillController(new PatientParser(mapper), new DocumentService(), repository, mapper);
         var mvc = MockMvcBuilders.standaloneSetup(controller).build();
         var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
             .multipart("/api/generate")
-            .param("documentId", "7")
+            .param("documentId", "7").param("treatmentDocumentId", "8")
             .param("values", "{\"ho_ten\":\"Nguyễn Văn Mẫu\"}"))
             .andReturn().getResponse();
         assertEquals(200, response.getStatus());

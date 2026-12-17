@@ -212,9 +212,9 @@ export class AppComponent implements OnInit {
 
   trackField(_index: number, field: Field): string { return field.name; }
 
-  async download(treatment = false): Promise<void> {
-    if (treatment && !this.treatmentDocumentId()) { this.status.set('Upload hoặc chọn mẫu tờ điều trị trước.'); return; }
-    if (!treatment && !this.medicalDocumentId()) { this.status.set('Chọn hoặc tải mẫu bệnh án trước.'); return; }
+  async download(): Promise<void> {
+    if (!this.treatmentDocumentId()) { this.status.set('Upload hoặc chọn mẫu tờ điều trị trước.'); return; }
+    if (!this.medicalDocumentId()) { this.status.set('Chọn hoặc tải mẫu bệnh án trước.'); return; }
     this.busy.set(true);
     this.loadingMessage.set('Đang tạo file Word...');
     this.status.set('Đang tạo file Word...');
@@ -223,7 +223,7 @@ export class AppComponent implements OnInit {
       form.append('documentId', String(this.medicalDocumentId()));
       if (this.treatmentDocumentId()) form.append('treatmentDocumentId', String(this.treatmentDocumentId()));
       form.append('values', JSON.stringify(this.trimmedValues({...this.rows()[this.selected()], ...this.values()})));
-      const response = await firstValueFrom(this.http.post(treatment ? '/api/generate/treatment' : '/api/generate', form, {responseType: 'blob'}));
+      const response = await firstValueFrom(this.http.post('/api/generate', form, {responseType: 'blob'}));
       if (!response.size) throw new Error('File Word trả về rỗng.');
       const signature = new Uint8Array(await response.slice(0, 2).arrayBuffer());
       if (signature[0] !== 0x50 || signature[1] !== 0x4b)
@@ -231,7 +231,7 @@ export class AppComponent implements OnInit {
       const url = URL.createObjectURL(response);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `${treatment ? 'To_dieu_tri' : 'Benh_an'}_${(this.values()['ho_ten'] || 'benh_nhan').replace(/[^\p{L}\p{N}_-]+/gu, '_')}.docx`;
+      link.download = `Benh_an_${(this.values()['ho_ten'] || 'benh_nhan').replace(/[^\p{L}\p{N}_-]+/gu, '_')}.docx`;
       link.style.display = 'none';
       document.body.appendChild(link);
       link.click();
@@ -262,7 +262,7 @@ export class AppComponent implements OnInit {
       document.body.appendChild(link);
       link.click();
       setTimeout(() => { link.remove(); URL.revokeObjectURL(url); }, 60000);
-      this.status.set(`Đã tạo ZIP gồm ${this.rows().length * 2} file Word: mỗi bệnh nhân có bệnh án và tờ điều trị.`);
+      this.status.set(`Đã tạo ZIP gồm ${this.rows().length} file Word, mỗi file gồm bệnh án và tờ điều trị.`);
     } catch (error) { await this.showError(error); }
     finally { this.busy.set(false); }
   }
