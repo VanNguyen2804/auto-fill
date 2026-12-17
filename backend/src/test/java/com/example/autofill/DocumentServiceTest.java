@@ -11,6 +11,58 @@ import org.springframework.mock.web.MockMultipartFile;
 
 class DocumentServiceTest {
     @Test
+    void fillsTreatmentFromExcelColumnLabels() throws Exception {
+        byte[] excel;
+        try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(); var out = new ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet();
+            var header = sheet.createRow(0);
+            var row = sheet.createRow(1);
+            String[] labels = {"MÃ BN", "SỐ HSBA", "Họ và tên người bệnh", "Tuổi", "Ngày và giờ", "Giới tính"};
+            String[] data = {"10010940", "26045826", "Nguyễn Thị Mai", "51", "17/12/2026 10:08", "Nữ"};
+            for (int i = 0; i < labels.length; i++) {
+                header.createCell(i).setCellValue(labels[i]);
+                row.createCell(i).setCellValue(data[i]);
+            }
+            workbook.write(out);
+            excel = out.toByteArray();
+        }
+        var parser = new PatientParser(new com.fasterxml.jackson.databind.ObjectMapper());
+        var rows = parser.parse(new MockMultipartFile("file", "patients.xlsx", "application/octet-stream", excel));
+        try (var stream = getClass().getResourceAsStream("/templates/treatment.docx");
+             var template = service.open(stream.readAllBytes());
+             var filled = service.open(service.generate(template, rows.get(0)))) {
+            String xml = filled.getDocument().xmlText();
+            for (String value : java.util.List.of("10010940", "26045826", "NGUYỄN THỊ MAI", "51", "17/12/2026 10:08", "Nữ"))
+                assertTrue(xml.contains(value), value);
+            assertTrue(xml.contains("noWrap"));
+            assertFalse(xml.contains("{{"));
+        }
+    }
+    @Test
+    void treatmentTemplateIsCleanAndFillsPatientIncludingTextBoxes() throws Exception {
+        try (var stream = getClass().getResourceAsStream("/templates/treatment.docx");
+             var document = service.open(stream.readAllBytes())) {
+            String xml = document.getDocument().xmlText();
+            for (String old : java.util.List.of("HỒ THỊ MAI", "10010940", "26045826", "07/10/26",
+                    "Bệnh tăng huyết áp")) assertFalse(xml.contains(old), old);
+            assertFalse(xml.contains("w:highlight"));
+            assertFalse(xml.contains("FFFF00"));
+            assertTrue(service.fields(document).stream().anyMatch(field -> field.name().equals("ma_benh_nhan")));
+            int tables = document.getTables().size();
+            try (var filled = service.open(service.generate(document, Map.of(
+                    "ho_ten", "Nguyễn Văn A", "ma_benh_nhan", "BN123", "so_luu_tru", "HS456",
+                    "chan_doan_ban_dau", "Viêm họng", "dien_tien_benh", "Diễn tiến mới")))) {
+                String result = filled.getDocument().xmlText();
+                assertTrue(result.contains("BN123"));
+                assertTrue(result.contains("HS456"));
+                assertTrue(result.contains("NGUYỄN VĂN A"));
+                assertTrue(result.contains("Tiếp xúc tốt"));
+                assertFalse(result.contains("{{"));
+                assertEquals(tables, filled.getTables().size());
+            }
+        }
+    }
+    @Test
     void fillsDiseaseHistoryWithDiagnosisAndFollowUpAndKeepsDots() throws Exception {
         for (String field : java.util.List.of("chan_doan", "chan_doan_ban_dau")) {
             try (var document = new XWPFDocument()) {

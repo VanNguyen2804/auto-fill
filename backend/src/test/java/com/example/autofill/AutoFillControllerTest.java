@@ -19,7 +19,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 class AutoFillControllerTest {
     @Test
-    void downloadsZipWithOneFilledDocumentPerRow() throws Exception {
+    void downloadsZipWithMedicalAndTreatmentDocumentsPerRow() throws Exception {
         byte[] template;
         try (XWPFDocument document = new XWPFDocument(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             document.createParagraph().createRun().setText("Name: {{ho_ten}}");
@@ -45,12 +45,29 @@ class AutoFillControllerTest {
             while ((entry = zip.getNextEntry()) != null) {
                 names.add(entry.getName());
                 try (XWPFDocument document = new XWPFDocument(new ByteArrayInputStream(zip.readAllBytes()))) {
-                    contents.add(document.getParagraphs().get(0).getText());
+                    if (entry.getName().startsWith("Benh_an_")) contents.add(document.getParagraphs().get(0).getText());
+                    else assertTrue(document.getDocument().xmlText().contains(entry.getName().contains("Alice") ? "ALICE" : "BOB"));
                 }
             }
         }
-        assertEquals(List.of("Benh_an_1_Alice.docx", "Benh_an_2_Bob.docx"), names);
+        assertEquals(List.of("Benh_an_1_Alice.docx", "To_dieu_tri_1_Alice.docx", "Benh_an_2_Bob.docx", "To_dieu_tri_2_Bob.docx"), names);
         assertEquals(List.of("Name: ALICE", "Name: BOB"), contents);
+    }
+
+    @Test
+    void downloadsTreatmentWithoutMedicalTemplate() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        var mvc = MockMvcBuilders.standaloneSetup(new AutoFillController(
+            new PatientParser(mapper), new DocumentService(), mock(DocumentRepository.class), mapper)).build();
+        var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+            .multipart("/api/generate/treatment")
+            .param("values", "{\"ho_ten\":\"Nguyễn Văn A\",\"ma_benh_nhan\":\"BN123\"}"))
+            .andReturn().getResponse();
+        assertEquals(200, response.getStatus());
+        try (var document = new XWPFDocument(new ByteArrayInputStream(response.getContentAsByteArray()))) {
+            assertTrue(document.getDocument().xmlText().contains("NGUYỄN VĂN A"));
+            assertTrue(document.getDocument().xmlText().contains("BN123"));
+        }
     }
 
     @Test

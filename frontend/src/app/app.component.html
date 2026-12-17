@@ -10,6 +10,9 @@
   <section>
     <h2>1. Mẫu Word và phiên bản</h2>
     <div class="upload-grid">
+      <label>Mẫu điều trị
+        <button type="button" (click)="chooseTreatmentTemplate()" [disabled]="busy()">Chọn mẫu tờ điều trị</button>
+      </label>
       <label>Tải mẫu Word mới (.docx)
         <input type="file" accept=".docx" (change)="onTemplate($event)" [disabled]="busy()">
       </label>
@@ -44,8 +47,9 @@
   </div>
 
   <div class="download-bar">
-    <button type="button" [disabled]="busy() || !documentId()" (click)="download()">Tải bệnh án .docx</button>
-    <button type="button" [disabled]="busy() || !documentId() || !rows().length" (click)="downloadZip()">Tải cả danh sách .zip ({{rows().length}} file Word)</button>
+    <button type="button" [disabled]="busy() || !medicalDocumentId()" (click)="download()">Tải bệnh án .docx</button>
+    <button type="button" [disabled]="busy()" (click)="download(true)">Tải mẫu điều trị .docx</button>
+    <button type="button" [disabled]="busy() || !medicalDocumentId() || !rows().length" (click)="downloadZip()">Tải cả danh sách .zip ({{rows().length * 2}} file Word)</button>
     <p class="status" role="status">{{status()}}</p>
   </div>
 

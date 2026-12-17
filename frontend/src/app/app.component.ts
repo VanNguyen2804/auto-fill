@@ -26,6 +26,7 @@ export class AppComponent implements OnInit {
   };
   readonly documents = signal<StoredDocument[]>([]);
   readonly documentId = signal<number | undefined>(undefined);
+  readonly medicalDocumentId = signal<number | undefined>(undefined);
   readonly detail = signal<DocumentDetail | undefined>(undefined);
   readonly rows = signal<Patient[]>([]);
   readonly sourceColumns = signal<SourceColumn[]>([]);
@@ -76,7 +77,8 @@ export class AppComponent implements OnInit {
     this.loadingMessage.set('Đang tải danh sách mẫu Word...');
     try {
       this.documents.set(await firstValueFrom(this.http.get<StoredDocument[]>('/api/documents')));
-      if (!this.documentId() && this.documents().length) await this.loadDocument(this.documents()[0].id);
+      const medical = this.documents().find(item => item.fileName !== 'Mẫu tờ điều trị.docx');
+      if (!this.documentId() && (medical || this.documents().length)) await this.loadDocument((medical ?? this.documents()[0]).id);
     } catch (error) { await this.showError(error); }
     finally { this.busy.set(false); }
   }
@@ -93,9 +95,24 @@ export class AppComponent implements OnInit {
       const form = new FormData(); form.append('template', file);
       const detail = await firstValueFrom(this.http.post<DocumentDetail>('/api/documents', form));      this.detail.set(detail);
       this.documentId.set(detail.id);
+      if (detail.fileName !== 'Mẫu tờ điều trị.docx') this.medicalDocumentId.set(detail.id);
       this.selectPatient();
       this.documents.set(await firstValueFrom(this.http.get<StoredDocument[]>('/api/documents')));
       this.status.set(`Đã lưu ${detail.fileName}, phiên bản ${detail.version} với ${detail.fieldCount} trường.`);
+    } catch (error) { await this.showError(error); }
+    finally { this.busy.set(false); }
+  }
+
+  async chooseTreatmentTemplate(): Promise<void> {
+    this.busy.set(true);
+    this.loadingMessage.set('Đang mở mẫu điều trị...');
+    try {
+      const detail = await firstValueFrom(this.http.post<DocumentDetail>('/api/documents/treatment', {}));
+      this.detail.set(detail);
+      this.documentId.set(detail.id);
+      this.selectPatient();
+      this.documents.set(await firstValueFrom(this.http.get<StoredDocument[]>('/api/documents')));
+      this.status.set('Đã chọn mẫu điều trị trống, đã bỏ dữ liệu cũ và nền vàng.');
     } catch (error) { await this.showError(error); }
     finally { this.busy.set(false); }
   }
@@ -106,6 +123,7 @@ export class AppComponent implements OnInit {
     try {
       this.detail.set(await firstValueFrom(this.http.get<DocumentDetail>(`/api/documents/${id}`)));
       this.documentId.set(id);
+      if (this.detail()!.fileName !== 'Mẫu tờ điều trị.docx') this.medicalDocumentId.set(id);
       this.selectPatient();
       this.status.set(`Đang dùng ${this.detail()!.fileName}, phiên bản ${this.detail()!.version}.`);
     } catch (error) { await this.showError(error); }
@@ -140,12 +158,14 @@ export class AppComponent implements OnInit {
     const row = this.rows()[this.selected()] ?? {};
     const values = Object.fromEntries((this.detail()?.fields ?? []).map(field =>
       [field.name, this.fixedValues[field.name] ?? (row[field.name] || (field.name === 'quoc_tich' ? 'Việt Nam' : ''))]));
+    if (values['ho_ten']) values['ho_ten'] = values['ho_ten'].toLocaleUpperCase('vi-VN');
     const age = this.ageFromBirth(values['ngay_sinh']);
     if (age && this.detail()?.fields.some(field => field.name === 'tuoi')) values['tuoi'] = age;
     this.values.set(values);
   }
 
-  updateValue(name: string, value: string): void {    if (this.fixedValues[name] !== undefined) return;
+  updateValue(name: string, value: string): void {    if (name === 'ho_ten') value = value.toLocaleUpperCase('vi-VN');
+    if (this.fixedValues[name] !== undefined) return;
     this.userFields.update(fields => new Set([...fields, name]));
     this.values.update(current => {
       const updated = {...current, [name]: value};
@@ -189,16 +209,16 @@ export class AppComponent implements OnInit {
 
   trackField(_index: number, field: Field): string { return field.name; }
 
-  async download(): Promise<void> {
-    if (!this.documentId()) { this.status.set('Chọn hoặc tải mẫu Word trước khi tạo bệnh án.'); return; }
+  async download(treatment = false): Promise<void> {
+    if (!treatment && !this.medicalDocumentId()) { this.status.set('Chọn hoặc tải mẫu bệnh án trước.'); return; }
     this.busy.set(true);
     this.loadingMessage.set('Đang tạo file Word...');
     this.status.set('Đang tạo file Word...');
     try {
       const form = new FormData();
-      form.append('documentId', String(this.documentId()));
-      form.append('values', JSON.stringify(this.trimmedValues(this.values())));
-      const response = await firstValueFrom(this.http.post('/api/generate', form, {responseType: 'blob'}));
+      form.append('documentId', String(this.medicalDocumentId()));
+      form.append('values', JSON.stringify(this.trimmedValues({...this.rows()[this.selected()], ...this.values()})));
+      const response = await firstValueFrom(this.http.post(treatment ? '/api/generate/treatment' : '/api/generate', form, {responseType: 'blob'}));
       if (!response.size) throw new Error('File Word trả về rỗng.');
       const signature = new Uint8Array(await response.slice(0, 2).arrayBuffer());
       if (signature[0] !== 0x50 || signature[1] !== 0x4b)
@@ -206,7 +226,7 @@ export class AppComponent implements OnInit {
       const url = URL.createObjectURL(response);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `Benh_an_${(this.values()['ho_ten'] || 'benh_nhan').replace(/[^\p{L}\p{N}_-]+/gu, '_')}.docx`;
+      link.download = `${treatment ? 'To_dieu_tri' : 'Benh_an'}_${(this.values()['ho_ten'] || 'benh_nhan').replace(/[^\p{L}\p{N}_-]+/gu, '_')}.docx`;
       link.style.display = 'none';
       document.body.appendChild(link);
       link.click();
@@ -217,13 +237,13 @@ export class AppComponent implements OnInit {
   }
 
   async downloadZip(): Promise<void> {
-    if (!this.documentId() || !this.rows().length) return;
+    if (!this.medicalDocumentId() || !this.rows().length) return;
     this.busy.set(true);
     this.loadingMessage.set('Đang tạo ZIP cho cả danh sách...');
     this.status.set('Đang tạo file ZIP cho toàn bộ danh sách...');
     try {
       const form = new FormData();
-      form.append('documentId', String(this.documentId()));
+      form.append('documentId', String(this.medicalDocumentId()));
       form.append('rows', JSON.stringify(this.rows().map((row, index) => this.trimmedValues(index === this.selected()
         ? {...row, ...this.values()} : row))));
       const response = await firstValueFrom(this.http.post('/api/generate/zip', form, {responseType: 'blob'}));
@@ -236,7 +256,7 @@ export class AppComponent implements OnInit {
       document.body.appendChild(link);
       link.click();
       setTimeout(() => { link.remove(); URL.revokeObjectURL(url); }, 60000);
-      this.status.set(`Đã tạo ZIP gồm ${this.rows().length} file Word.`);
+      this.status.set(`Đã tạo ZIP gồm ${this.rows().length * 2} file Word: mỗi bệnh nhân có bệnh án và tờ điều trị.`);
     } catch (error) { await this.showError(error); }
     finally { this.busy.set(false); }
   }

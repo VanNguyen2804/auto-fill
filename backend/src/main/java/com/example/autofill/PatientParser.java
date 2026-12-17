@@ -31,6 +31,8 @@ public class PatientParser {
     private final ObjectMapper mapper;
     private static final Map<String, String> ALIASES = Map.ofEntries(
         Map.entry("ho_va_ten", "ho_ten"), Map.entry("ten_benh_nhan", "ho_ten"),
+        Map.entry("ho_va_ten_nguoi_benh", "ho_ten"), Map.entry("ho_ten_nguoi_benh", "ho_ten"),
+        Map.entry("ngay_va_gio", "thoi_gian_kham"), Map.entry("ngay_gio", "thoi_gian_kham"),
         Map.entry("ten", "ho_ten"), Map.entry("benh_nhan", "ho_ten"),
         Map.entry("sinh_ngay", "ngay_sinh"), Map.entry("so_hsba", "so_luu_tru"),
         Map.entry("ma_bn", "ma_benh_nhan"), Map.entry("ngay_vao_vien", "thoi_gian_kham"),

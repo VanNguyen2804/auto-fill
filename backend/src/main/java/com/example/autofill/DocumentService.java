@@ -111,6 +111,12 @@ public class DocumentService {
             if (healthCard.find()) labels.putIfAbsent("so_the_bhyt",
                 new Field("so_the_bhyt", healthCard.group(1), section));
         }
+        Matcher extraTokens = TOKEN.matcher(document.getDocument().xmlText());
+        while (extraTokens.find()) {
+            String name = extraTokens.group(1);
+            labels.putIfAbsent(name, new Field(name, cleanLabel(ANCHORS.getOrDefault(name,
+                name.equals("dien_tien_benh") ? "Diễn tiến bệnh" : name))));
+        }
         return List.copyOf(labels.values());
     }
 
@@ -168,7 +174,8 @@ public class DocumentService {
     }
 
     public boolean hasPlaceholders(XWPFDocument document) {
-        return paragraphs(document).stream().anyMatch(p -> TOKEN.matcher(p.getText()).find());
+        return TOKEN.matcher(document.getDocument().xmlText()).find()
+            || paragraphs(document).stream().anyMatch(p -> TOKEN.matcher(p.getText()).find());
     }
 
     public byte[] generate(XWPFDocument document, Map<String, String> input) throws Exception {
@@ -254,6 +261,7 @@ public class DocumentService {
             List<org.w3c.dom.Node> children = new ArrayList<>();
             for (var child = original.getFirstChild(); child != null; child = child.getNextSibling()) children.add(child);
             for (var child : children) {
+                if (child.getNodeType() != org.w3c.dom.Node.ELEMENT_NODE) continue;
                 if (child.getLocalName().equals("rPr")) continue;
                 if (child.getLocalName().equals("t")) {
                     StringBuilder contents = new StringBuilder();
@@ -408,6 +416,12 @@ public class DocumentService {
         String ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
         for (int b = 0; b < boxes.getLength(); b++) {
             org.w3c.dom.Element box = (org.w3c.dom.Element) boxes.item(b);
+            var texts = box.getElementsByTagNameNS(ns, "t");
+            for (int t = 0; t < texts.getLength(); t++) {
+                var node = texts.item(t);
+                String original = node.getTextContent();
+                if (TOKEN.matcher(original).find()) node.setTextContent(replaceTokens(original, values));
+            }
             org.w3c.dom.NodeList cells = box.getElementsByTagNameNS(ns, "tc");
             List<org.w3c.dom.Element> slots = new ArrayList<>();
             for (int i = 0; i < cells.getLength(); i++) {
