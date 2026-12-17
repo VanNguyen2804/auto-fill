@@ -33,6 +33,7 @@ public class DocumentService {
         try (var document = open(medical)) { first = generate(document, values); }
         try (var document = open(treatment)) { second = generate(document, values); }
         try (var target = open(first); var source = open(second); var out = new ByteArrayOutputStream()) {
+            trimMedicalTail(target);
             for (var paragraph : paragraphs(source)) {
                 if (anchorPattern("Họ và tên người bệnh:").matcher(paragraph.getText()).find())
                     paragraph.setAlignment(org.apache.poi.xwpf.usermodel.ParagraphAlignment.LEFT);
@@ -72,8 +73,6 @@ public class DocumentService {
             var boundary = target.createParagraph();
             var section = boundary.getCTP().addNewPPr().addNewSectPr();
             if (targetBody.isSetSectPr()) section.set(targetBody.getSectPr());
-            (section.isSetType() ? section.getType() : section.addNewType())
-                .setVal(org.openxmlformats.schemas.wordprocessingml.x2006.main.STSectionMark.NEXT_PAGE);
             var parent = targetBody.getDomNode();
             var finalSection = targetBody.isSetSectPr() ? targetBody.getSectPr().getDomNode() : null;
             for (var node = body.getDomNode().getFirstChild(); node != null; node = node.getNextSibling()) {
@@ -81,8 +80,24 @@ public class DocumentService {
                 parent.insertBefore(parent.getOwnerDocument().importNode(node, true), finalSection);
             }
             if (body.isSetSectPr()) targetBody.setSectPr(body.getSectPr());
+            var treatmentSection = targetBody.isSetSectPr() ? targetBody.getSectPr() : targetBody.addNewSectPr();
+            (treatmentSection.isSetType() ? treatmentSection.getType() : treatmentSection.addNewType())
+                .setVal(org.openxmlformats.schemas.wordprocessingml.x2006.main.STSectionMark.NEXT_PAGE);
             target.write(out);
             return out.toByteArray();
+        }
+    }
+
+    private void trimMedicalTail(XWPFDocument document) {
+        var body = document.getDocument().getBody();
+        while (!document.getBodyElements().isEmpty()) {
+            int last = document.getBodyElements().size() - 1;
+            var element = document.getBodyElements().get(last);
+            if (!(element instanceof XWPFParagraph p) || !p.getText().isBlank()
+                || p.getCTP().xmlText().contains("drawing") || p.getCTP().xmlText().contains("pict")) break;
+            if (p.getCTP().isSetPPr() && p.getCTP().getPPr().isSetSectPr())
+                body.setSectPr(p.getCTP().getPPr().getSectPr());
+            document.removeBodyElement(last);
         }
     }
 
