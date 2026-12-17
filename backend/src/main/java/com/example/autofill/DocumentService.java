@@ -178,7 +178,7 @@ public class DocumentService {
         if (!diagnosis.isBlank())
             values.put("tien_su_ban_than", diagnosis);
         values.put("ly_do_vao_vien", "Tái khám");
-        values.put("qua_trinh_benh_ly", "Tái khám");
+        values.put("qua_trinh_benh_ly", diagnosis.isBlank() ? "Tái khám" : diagnosis + " tái khám");
         values.put("kham_toan_than", "Bệnh tỉnh, da niêm hồng.");
         values.put("kham_cac_bo_phan", "Tim đều, phổi ran thô, bụng mềm");
         values.computeIfPresent("ho_ten", (key, value) -> value.toUpperCase(java.util.Locale.forLanguageTag("vi-VN")));
@@ -535,7 +535,8 @@ public class DocumentService {
             String anchor = entry.getValue();
             Matcher writingSpace = Pattern.compile("(" + anchorPattern(anchor).pattern() + ")(\\s*)(\\.{3,})").matcher(text);
             if (writingSpace.find()) {
-                String suffix = entry.getKey().equals("ly_do_vao_vien") ? " " + writingSpace.group(3) : "";
+                String suffix = Set.of("ly_do_vao_vien", "tien_su_ban_than", "qua_trinh_benh_ly").contains(entry.getKey())
+                    ? " " + writingSpace.group(3) : "";
                 text = writingSpace.replaceFirst(Matcher.quoteReplacement(writingSpace.group(1) + " " + value + suffix));
             }
         }

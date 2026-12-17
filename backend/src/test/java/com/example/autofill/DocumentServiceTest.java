@@ -11,6 +11,26 @@ import org.springframework.mock.web.MockMultipartFile;
 
 class DocumentServiceTest {
     @Test
+    void fillsDiseaseHistoryWithDiagnosisAndFollowUpAndKeepsDots() throws Exception {
+        for (String field : java.util.List.of("chan_doan", "chan_doan_ban_dau")) {
+            try (var document = new XWPFDocument()) {
+                document.createParagraph().createRun().setText("1. Quá trình bệnh lý:................");
+                document.createParagraph().createRun().setText("........................");
+                try (var filled = service.open(service.generate(document, Map.of(field, "Viêm họng")))) {
+                    assertEquals("1. Quá trình bệnh lý: Viêm họng tái khám ................",
+                        filled.getParagraphs().get(0).getText());
+                    assertEquals("........................", filled.getParagraphs().get(1).getText());
+                }
+            }
+            try (var document = new XWPFDocument()) {
+                document.createParagraph().createRun().setText("........{{qua_trinh_benh_ly}}........");
+                try (var filled = service.open(service.generate(document, Map.of(field, "Viêm họng")))) {
+                    assertEquals("........Viêm họng tái khám........", filled.getParagraphs().get(0).getText());
+                }
+            }
+        }
+    }
+    @Test
     void fillsPersonalHistoryWithDiagnosis() throws Exception {
         for (String history : java.util.List.of("", "Hen phế quản")) {
             try (var document = new XWPFDocument()) {
@@ -18,7 +38,7 @@ class DocumentServiceTest {
                 document.createParagraph().createRun().setText("Bản thân:........");
                 try (var filled = service.open(service.generate(document, Map.of(
                         "chan_doan_ban_dau", "Viêm họng", "tien_su_ban_than", history)))) {
-                    assertEquals("Bản thân: Viêm họng",
+                    assertEquals("Bản thân: Viêm họng ........",
                         filled.getParagraphs().get(1).getText());
                 }
             }
