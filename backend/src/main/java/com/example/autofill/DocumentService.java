@@ -506,8 +506,14 @@ public class DocumentService {
             var texts = box.getElementsByTagNameNS(ns, "t");
             for (int t = 0; t < texts.getLength(); t++) {
                 var node = texts.item(t);
-                String original = node.getTextContent();
-                if (TOKEN.matcher(original).find()) node.setTextContent(replaceTokens(original, values));
+                StringBuilder contents = new StringBuilder();
+                for (var child = node.getFirstChild(); child != null; child = child.getNextSibling())
+                    if (child.getNodeValue() != null) contents.append(child.getNodeValue());
+                String original = contents.toString();
+                if (TOKEN.matcher(original).find()) {
+                    while (node.hasChildNodes()) node.removeChild(node.getFirstChild());
+                    node.appendChild(node.getOwnerDocument().createTextNode(replaceTokens(original, values)));
+                }
             }
             org.w3c.dom.NodeList cells = box.getElementsByTagNameNS(ns, "tc");
             List<org.w3c.dom.Element> slots = new ArrayList<>();

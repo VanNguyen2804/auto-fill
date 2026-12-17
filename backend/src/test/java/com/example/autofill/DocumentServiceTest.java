@@ -11,6 +11,33 @@ import org.springframework.mock.web.MockMultipartFile;
 
 class DocumentServiceTest {
     @Test
+    void fillsTextBoxTokensWithoutDomLevelThreeCalls() throws Exception {
+        try (var document = new XWPFDocument()) {
+            document.getDocument().getBody().addNewP().set(
+                org.openxmlformats.schemas.wordprocessingml.x2006.main.CTP.Factory.parse("""
+                <w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml">
+                  <w:r><w:pict><v:shape><v:textbox><w:txbxContent><w:p><w:r><w:t>Mã: {{ma_benh_nhan}}</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r>
+                </w:p>
+                """));
+            try (var filled = service.open(service.generate(document, Map.of("ma_benh_nhan", "BN123")))) {
+                assertTrue(filled.getDocument().xmlText().contains("BN123"));
+                assertFalse(filled.getDocument().xmlText().contains("{{ma_benh_nhan}}"));
+            }
+        }
+    }
+    @Test
+    void combinesUploadedTemplatesWhenProvided() throws Exception {
+        String medical = System.getProperty("medicalTemplate");
+        String treatment = System.getProperty("treatmentTemplate");
+        org.junit.jupiter.api.Assumptions.assumeTrue(medical != null && treatment != null);
+        byte[] result = service.generateCombined(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(medical)),
+            java.nio.file.Files.readAllBytes(java.nio.file.Path.of(treatment)),
+            Map.of("ho_ten", "Nguyễn Văn A", "tuoi", "51", "ma_benh_nhan", "BN123", "so_luu_tru", "HS456"));
+        try (var doc = service.open(result)) {
+            assertTrue(doc.getDocument().xmlText().contains("TỜ ĐIỀU TRỊ"));
+        }
+    }
+    @Test
     void combinesTreatmentTablesAndStylesAfterMedicalDocument() throws Exception {
         byte[] medical;
         try (var doc = new XWPFDocument(); var out = new ByteArrayOutputStream()) {
