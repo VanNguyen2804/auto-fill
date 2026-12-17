@@ -50,7 +50,7 @@ class AutoFillControllerTest {
                 try (XWPFDocument document = new XWPFDocument(new ByteArrayInputStream(zip.readAllBytes()))) {
                     assertEquals(3, document.getParagraphs().size());
                     assertEquals(document.getParagraphs().get(0).getText(), document.getParagraphs().get(2).getText());
-                    assertEquals("nextPage", document.getParagraphs().get(1).getCTP().getPPr().getSectPr().getType().getVal().toString());
+                    assertEquals("nextPage", document.getDocument().getBody().getSectPr().getType().getVal().toString());
                     if (entry.getName().startsWith("Benh_an_")) contents.add(document.getParagraphs().get(0).getText());
                     else assertEquals(entry.getName().contains("Alice") ? "Name: ALICE" : "Name: BOB",
                         document.getParagraphs().get(0).getText());

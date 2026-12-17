@@ -34,6 +34,7 @@ public class DocumentService {
         try (var document = open(treatment)) { second = generate(document, values); }
         try (var target = open(first); var source = open(second); var out = new ByteArrayOutputStream()) {
             trimMedicalTail(target);
+            removeTreatmentTailLabels(source);
             for (var paragraph : paragraphs(source)) {
                 if (anchorPattern("Họ và tên người bệnh:").matcher(paragraph.getText()).find())
                     paragraph.setAlignment(org.apache.poi.xwpf.usermodel.ParagraphAlignment.LEFT);
@@ -88,13 +89,34 @@ public class DocumentService {
         }
     }
 
+    private void removeTreatmentTailLabels(XWPFDocument document) {
+        int lastTable = -1;
+        for (int i = 0; i < document.getBodyElements().size(); i++)
+            if (document.getBodyElements().get(i) instanceof XWPFTable) lastTable = i;
+        if (lastTable < 0) return;
+        for (int i = document.getBodyElements().size() - 1; i > lastTable; i--) {
+            if (document.getBodyElements().get(i) instanceof XWPFParagraph p) {
+                String text = p.getText().strip();
+                if (text.equalsIgnoreCase("PHIẾU ĐIỀU TRỊ") || text.matches("(?iu)Tờ\\s+số\\s*[:：]\\s*[.\\s…]*"))
+                    document.removeBodyElement(i);
+            }
+        }
+    }
+
+    private boolean hasDrawing(XWPFParagraph paragraph) {
+        var node = (org.w3c.dom.Element) paragraph.getCTP().getDomNode();
+        String ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        return node.getElementsByTagNameNS(ns, "drawing").getLength() > 0
+            || node.getElementsByTagNameNS(ns, "pict").getLength() > 0;
+    }
+
     private void trimMedicalTail(XWPFDocument document) {
         var body = document.getDocument().getBody();
         while (!document.getBodyElements().isEmpty()) {
             int last = document.getBodyElements().size() - 1;
             var element = document.getBodyElements().get(last);
             if (!(element instanceof XWPFParagraph p) || !p.getText().isBlank()
-                || p.getCTP().xmlText().contains("drawing") || p.getCTP().xmlText().contains("pict")) break;
+                || hasDrawing(p)) break;
             if (p.getCTP().isSetPPr() && p.getCTP().getPPr().isSetSectPr())
                 body.setSectPr(p.getCTP().getPPr().getSectPr());
             document.removeBodyElement(last);
@@ -119,7 +141,7 @@ public class DocumentService {
             int last = document.getBodyElements().size() - 1;
             var element = document.getBodyElements().get(last);
             if (!(element instanceof XWPFParagraph p) || !p.getText().isBlank()
-                || p.getCTP().xmlText().contains("drawing") || p.getCTP().xmlText().contains("pict")) break;
+                || hasDrawing(p)) break;
             document.removeBodyElement(last);
         }
         for (var p : paragraphs(document)) {
@@ -133,7 +155,7 @@ public class DocumentService {
                 while (cell.getParagraphs().size() > 1) {
                     int last = cell.getParagraphs().size() - 1;
                     var p = cell.getParagraphs().get(last);
-                    if (!p.getText().isBlank() || p.getCTP().xmlText().contains("drawing") || p.getCTP().xmlText().contains("pict")) break;
+                    if (!p.getText().isBlank() || hasDrawing(p)) break;
                     cell.removeParagraph(last);
                 }
             }

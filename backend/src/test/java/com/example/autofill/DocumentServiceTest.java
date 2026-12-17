@@ -11,6 +11,33 @@ import org.springframework.mock.web.MockMultipartFile;
 
 class DocumentServiceTest {
     @Test
+    void removesEmptyMedicalTailAndRetainsItsLastContentSection() throws Exception {
+        byte[] medical;
+        byte[] treatment;
+        try (var doc = new XWPFDocument(); var out = new ByteArrayOutputStream()) {
+            doc.createParagraph().createRun().setText("Bệnh án");
+            var end = doc.createParagraph().getCTP().addNewPPr().addNewSectPr();
+            end.addNewType().setVal(org.openxmlformats.schemas.wordprocessingml.x2006.main.STSectionMark.CONTINUOUS);
+            end.addNewCols().setNum(java.math.BigInteger.ONE);
+            doc.createParagraph();
+            doc.getDocument().getBody().addNewSectPr().addNewCols().setNum(java.math.BigInteger.TWO);
+            doc.write(out);
+            medical = out.toByteArray();
+        }
+        try (var doc = new XWPFDocument(); var out = new ByteArrayOutputStream()) {
+            doc.createParagraph().createRun().setText("Tờ điều trị");
+            doc.write(out);
+            treatment = out.toByteArray();
+        }
+        try (var doc = service.open(service.generateCombined(medical, treatment, Map.of()))) {
+            assertEquals(3, doc.getParagraphs().size());
+            var boundary = doc.getParagraphs().get(1).getCTP().getPPr().getSectPr();
+            assertEquals(java.math.BigInteger.ONE, boundary.getCols().getNum());
+            assertEquals("continuous", boundary.getType().getVal().toString());
+            assertEquals("nextPage", doc.getDocument().getBody().getSectPr().getType().getVal().toString());
+        }
+    }
+    @Test
     void combiningPreservesMedicalColumnsAndParagraphLayout() throws Exception {
         byte[] medical;
         byte[] treatment;
@@ -89,6 +116,8 @@ class DocumentServiceTest {
             assertTrue(result.getTables().size() >= 2);
             assertTrue(result.getDocument().xmlText().contains("BN123"));
             assertTrue(result.getDocument().xmlText().contains("DIỄN TIẾN BỆNH"));
+            assertFalse(result.getDocument().xmlText().contains("PHIẾU ĐIỀU TRỊ"));
+            assertFalse(result.getDocument().xmlText().contains("Tờ số:"));
             assertTrue(result.getDocument().xmlText().contains("nextPage"));
             var nameLine = result.getParagraphs().stream()
                 .filter(p -> p.getText().contains("Họ và tên người bệnh:")).findFirst().orElseThrow();
