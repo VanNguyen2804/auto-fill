@@ -174,6 +174,9 @@ public class DocumentService {
     public byte[] generate(XWPFDocument document, Map<String, String> input) throws Exception {
         Map<String, String> values = new LinkedHashMap<>();
         input.forEach((k, v) -> values.put(PatientParser.key(k), v == null ? "" : v.trim()));
+        String diagnosis = values.getOrDefault("chan_doan_ban_dau", values.getOrDefault("chan_doan", ""));
+        if (!diagnosis.isBlank())
+            values.put("tien_su_ban_than", diagnosis);
         values.put("ly_do_vao_vien", "Tái khám");
         values.put("qua_trinh_benh_ly", "Tái khám");
         values.put("kham_toan_than", "Bệnh tỉnh, da niêm hồng.");

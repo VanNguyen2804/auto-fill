@@ -11,6 +11,20 @@ import org.springframework.mock.web.MockMultipartFile;
 
 class DocumentServiceTest {
     @Test
+    void fillsPersonalHistoryWithDiagnosis() throws Exception {
+        for (String history : java.util.List.of("", "Hen phế quản")) {
+            try (var document = new XWPFDocument()) {
+                document.createParagraph().createRun().setText("2. Tiền sử bệnh:");
+                document.createParagraph().createRun().setText("Bản thân:........");
+                try (var filled = service.open(service.generate(document, Map.of(
+                        "chan_doan_ban_dau", "Viêm họng", "tien_su_ban_than", history)))) {
+                    assertEquals("Bản thân: Viêm họng",
+                        filled.getParagraphs().get(1).getText());
+                }
+            }
+        }
+    }
+    @Test
     void fillsExplicitHistoryTokenWithoutAlsoFillingDottedLabel() throws Exception {
         try (var document = new XWPFDocument()) {
             document.createParagraph().createRun().setText("1. Quá trình bệnh lý:..............");
