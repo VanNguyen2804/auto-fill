@@ -31,7 +31,10 @@ public class DocumentService {
         byte[] first;
         byte[] second;
         try (var document = open(medical)) { first = generate(document, values); }
-        try (var document = open(treatment)) { second = generate(document, values); }
+        try (var document = open(treatment)) {
+            prepareTreatmentDiagnosis(document);
+            second = generate(document, values);
+        }
         try (var target = open(first); var source = open(second); var out = new ByteArrayOutputStream()) {
             trimMedicalTail(target);
             removeTreatmentTailLabels(source);
@@ -86,6 +89,15 @@ public class DocumentService {
                 .setVal(org.openxmlformats.schemas.wordprocessingml.x2006.main.STSectionMark.NEXT_PAGE);
             target.write(out);
             return out.toByteArray();
+        }
+    }
+
+    private void prepareTreatmentDiagnosis(XWPFDocument document) {
+        for (var paragraph : paragraphs(document)) {
+            String text = paragraph.getText();
+            Matcher label = Pattern.compile("(?iu)^(\\s*Chẩn\\s+đoán\\s*[:：]?)([\\s.…]*)$").matcher(text);
+            if (label.matches())
+                replaceParagraph(paragraph, label.group(1).stripTrailing() + " {{chan_doan_ban_dau}}" + label.group(2));
         }
     }
 
@@ -362,6 +374,8 @@ public class DocumentService {
         Map<String, String> values = new LinkedHashMap<>();
         input.forEach((k, v) -> values.put(PatientParser.key(k), v == null ? "" : v.trim()));
         String diagnosis = values.getOrDefault("chan_doan_ban_dau", values.getOrDefault("chan_doan", ""));
+        if (diagnosis.isBlank()) diagnosis = values.getOrDefault("chan_doan", "");
+        if (!diagnosis.isBlank()) values.put("chan_doan_ban_dau", diagnosis);
         if (!diagnosis.isBlank())
             values.put("tien_su_ban_than", diagnosis);
         values.put("ly_do_vao_vien", "Tái khám");
@@ -477,7 +491,7 @@ public class DocumentService {
     private void removeRepeatedHistoryDefault(XWPFDocument document) {
         boolean inHistory = false;
         boolean seen = false;
-        String value = "Tái khám";
+        Pattern revisit = Pattern.compile("tái\\s+khám", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
         for (var paragraph : paragraphs(document)) {
             String text = paragraph.getText();
             if (anchorPattern(ANCHORS.get("qua_trinh_benh_ly")).matcher(text).find()) {
@@ -487,12 +501,12 @@ public class DocumentService {
                 inHistory = false;
             }
             if (!inHistory) continue;
-            int index = text.indexOf(value);
-            if (index < 0) continue;
+            if (!revisit.matcher(text).find()) continue;
             // A continuation containing only dotted writing space and the default
             // may already be present in the uploaded template.
-            if (seen && text.replace(value, "").matches("[\\s.\\u2026]*")) {
-                replaceParagraph(paragraph, text.replace(value, ""));
+            String withoutRevisit = revisit.matcher(text).replaceAll("");
+            if (seen && withoutRevisit.matches("[\\s.\\u2026]*")) {
+                replaceParagraph(paragraph, withoutRevisit);
             } else {
                 seen = true;
             }

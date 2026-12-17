@@ -11,6 +11,44 @@ import org.springframework.mock.web.MockMultipartFile;
 
 class DocumentServiceTest {
     @Test
+    void removesCapitalizedRevisitContinuationAfterDiagnosisAndKeepsDots() throws Exception {
+        for (String duplicate : java.util.List.of("Tái khám", "Tái Khám", "TÁI KHÁM")) {
+            try (var doc = new XWPFDocument()) {
+                doc.createParagraph().createRun().setText("1. Quá trình bệnh lý:........");
+                doc.createParagraph().createRun().setText("........" + duplicate + "........");
+                doc.createParagraph().createRun().setText("2. Tiền sử bệnh:");
+                try (var filled = service.open(service.generate(doc, Map.of("chan_doan_ban_dau", "Viêm họng")))) {
+                    assertEquals("1. Quá trình bệnh lý: Viêm họng tái khám ........", filled.getParagraphs().get(0).getText());
+                    assertEquals("................", filled.getParagraphs().get(1).getText());
+                }
+            }
+        }
+    }
+    @Test
+    void fillsTreatmentDiagnosisLabelWithOrWithoutColonAndKeepsDots() throws Exception {
+        for (String label : java.util.List.of("Chẩn đoán", "Chẩn đoán:", "Chẩn đoán: ........")) {
+            byte[] medical;
+            byte[] treatment;
+            try (var doc = new XWPFDocument(); var out = new ByteArrayOutputStream()) {
+                doc.createParagraph().createRun().setText("Bệnh án");
+                doc.write(out);
+                medical = out.toByteArray();
+            }
+            try (var doc = new XWPFDocument(); var out = new ByteArrayOutputStream()) {
+                doc.createParagraph().createRun().setText(label);
+                doc.write(out);
+                treatment = out.toByteArray();
+            }
+            for (String key : java.util.List.of("chan_doan", "chan_doan_ban_dau")) {
+                try (var result = service.open(service.generateCombined(medical, treatment, Map.of(key, "Viêm họng")))) {
+                    String text = result.getParagraphs().get(2).getText();
+                    assertTrue(text.contains("Viêm họng"));
+                    if (label.contains("........")) assertTrue(text.contains("........"));
+                }
+            }
+        }
+    }
+    @Test
     void removesEmptyMedicalTailAndRetainsItsLastContentSection() throws Exception {
         byte[] medical;
         byte[] treatment;
