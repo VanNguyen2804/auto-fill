@@ -242,7 +242,9 @@ export class AppComponent implements OnInit {
   }
 
   async downloadZip(): Promise<void> {
-    if (!this.medicalDocumentId() || !this.treatmentDocumentId() || !this.rows().length) return;
+    if (!this.medicalDocumentId()) { this.status.set('Upload hoặc chọn mẫu bệnh án ở mục 1 trước.'); return; }
+    if (!this.treatmentDocumentId()) { this.status.set('Upload hoặc chọn mẫu tờ điều trị ở mục 1 trước.'); return; }
+    if (!this.rows().length) { this.status.set('Upload danh sách bệnh nhân ở mục 2 trước.'); return; }
     this.busy.set(true);
     this.loadingMessage.set('Đang tạo ZIP cho cả danh sách...');
     this.status.set('Đang tạo file ZIP cho toàn bộ danh sách...');

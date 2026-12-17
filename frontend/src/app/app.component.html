@@ -57,8 +57,9 @@
   </div>
 
   <div class="download-bar">
-    <button type="button" [disabled]="busy() || !medicalDocumentId() || !treatmentDocumentId()" (click)="download()">Tải bệnh án và tờ điều trị .docx</button>
-    <button type="button" [disabled]="busy() || !medicalDocumentId() || !treatmentDocumentId() || !rows().length" (click)="downloadZip()">Tải cả danh sách .zip ({{rows().length}} file Word)</button>
+    <button type="button" [disabled]="busy()" (click)="download()">Tải bệnh án và tờ điều trị .docx</button>
+    <button type="button" [disabled]="busy()" (click)="downloadZip()">Tải cả danh sách .zip ({{rows().length}} file Word)</button>
+    <p class="hint" *ngIf="!medicalDocumentId() || !treatmentDocumentId()">Chọn đủ mẫu bệnh án và mẫu tờ điều trị ở mục 1 để tải file.</p>
     <p class="status" role="status">{{status()}}</p>
   </div>
 
