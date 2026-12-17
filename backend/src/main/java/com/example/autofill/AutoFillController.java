@@ -70,22 +70,6 @@ public class AutoFillController {
         return repository.list();
     }
 
-    @PostMapping("/api/documents/treatment")
-    public Map<String, Object> treatmentTemplate() throws Exception {
-        String name = "Mẫu tờ điều trị.docx";
-        try (var stream = new org.springframework.core.io.ClassPathResource("templates/treatment.docx").getInputStream()) {
-            byte[] content = stream.readAllBytes();
-            for (var item : repository.list()) {
-                if (item.fileName().equals(name)) {
-                    if (java.util.Arrays.equals(repository.find(item.id()).content(), content)) return document(item.id());
-                    break;
-                }
-            }
-            var stored = repository.save(name, content, "treatment");
-            return document(stored.id());
-        }
-    }
-
     @GetMapping("/api/documents/{id}")
     public Map<String, Object> document(@PathVariable long id) throws Exception {
         var stored = repository.find(id);
@@ -116,10 +100,9 @@ public class AutoFillController {
 
     @PostMapping(value = "/api/generate/treatment", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<byte[]> generateTreatment(@RequestParam("values") String valuesJson,
-            @RequestParam(value = "treatmentDocumentId", required = false) Long treatmentDocumentId) throws Exception {
+            @RequestParam("treatmentDocumentId") long treatmentDocumentId) throws Exception {
         Map<String, String> values = mapper.readValue(valuesJson, new TypeReference<>() {});
-        try (var stream = new org.springframework.core.io.ClassPathResource("templates/treatment.docx").getInputStream();
-             var document = documents.open(treatmentDocumentId == null ? stream.readAllBytes() : repository.find(treatmentDocumentId).content())) {
+        try (var document = documents.open(repository.find(treatmentDocumentId).content())) {
             String name = values.getOrDefault("ho_ten", "benh_nhan").replaceAll("[^\\p{L}\\p{N}_-]+", "_");
             return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
@@ -131,15 +114,12 @@ public class AutoFillController {
 
     @PostMapping(value = "/api/generate/zip", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<byte[]> generateZip(@RequestParam("documentId") long documentId,
-                                               @RequestParam(value = "treatmentDocumentId", required = false) Long treatmentDocumentId,
+                                               @RequestParam("treatmentDocumentId") long treatmentDocumentId,
                                                @RequestParam("rows") String rowsJson) throws Exception {
         List<Map<String, String>> rows = mapper.readValue(rowsJson, new TypeReference<>() {});
         if (rows == null || rows.isEmpty()) throw new IllegalArgumentException("Danh sách không có dữ liệu");
         byte[] template = repository.find(documentId).content();
-        byte[] treatment;
-        try (var stream = new org.springframework.core.io.ClassPathResource("templates/treatment.docx").getInputStream()) {
-            treatment = treatmentDocumentId == null ? stream.readAllBytes() : repository.find(treatmentDocumentId).content();
-        }
+        byte[] treatment = repository.find(treatmentDocumentId).content();
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(output)) {
             for (int i = 0; i < rows.size(); i++) {

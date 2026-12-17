@@ -26,6 +26,7 @@
         </label>
         <label *ngIf="treatmentDocuments().length">Mẫu tờ điều trị đã lưu
           <select [ngModel]="treatmentDocumentId()" (ngModelChange)="loadDocument($event, true)" [disabled]="busy()">
+            <option [ngValue]="undefined" disabled>Chọn mẫu tờ điều trị</option>
             <option *ngFor="let item of treatmentDocuments()" [ngValue]="item.id">{{item.fileName}} · phiên bản {{item.version}}</option>
           </select>
         </label>
@@ -57,8 +58,8 @@
 
   <div class="download-bar">
     <button type="button" [disabled]="busy() || !medicalDocumentId()" (click)="download()">Tải bệnh án .docx</button>
-    <button type="button" [disabled]="busy()" (click)="download(true)">Tải mẫu điều trị .docx</button>
-    <button type="button" [disabled]="busy() || !medicalDocumentId() || !rows().length" (click)="downloadZip()">Tải cả danh sách .zip ({{rows().length * 2}} file Word)</button>
+    <button type="button" [disabled]="busy() || !treatmentDocumentId()" (click)="download(true)">Tải mẫu điều trị .docx</button>
+    <button type="button" [disabled]="busy() || !medicalDocumentId() || !treatmentDocumentId() || !rows().length" (click)="downloadZip()">Tải cả danh sách .zip ({{rows().length * 2}} file Word)</button>
     <p class="status" role="status">{{status()}}</p>
   </div>
 

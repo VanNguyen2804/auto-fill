@@ -61,10 +61,20 @@ class AutoFillControllerTest {
     @Test
     void downloadsTreatmentWithoutMedicalTemplate() throws Exception {
         ObjectMapper mapper = new ObjectMapper();
+        var repository = mock(DocumentRepository.class);
+        byte[] template;
+        try (var document = new XWPFDocument(); var output = new ByteArrayOutputStream()) {
+            document.createParagraph().createRun().setText("{{ho_ten}} {{ma_benh_nhan}}");
+            document.write(output);
+            template = output.toByteArray();
+        }
+        when(repository.find(8)).thenReturn(new DocumentRepository.StoredDocument(
+            8, "treatment.docx", 1, Instant.now(), template));
         var mvc = MockMvcBuilders.standaloneSetup(new AutoFillController(
-            new PatientParser(mapper), new DocumentService(), mock(DocumentRepository.class), mapper)).build();
+            new PatientParser(mapper), new DocumentService(), repository, mapper)).build();
         var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
             .multipart("/api/generate/treatment")
+            .param("treatmentDocumentId", "8")
             .param("values", "{\"ho_ten\":\"Nguyễn Văn A\",\"ma_benh_nhan\":\"BN123\"}"))
             .andReturn().getResponse();
         assertEquals(200, response.getStatus());

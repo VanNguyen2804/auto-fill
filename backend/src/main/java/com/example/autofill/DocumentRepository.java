@@ -36,15 +36,6 @@ public class DocumentRepository {
             """);
         jdbc.execute("ALTER TABLE document ADD COLUMN IF NOT EXISTS kind VARCHAR(20) NOT NULL DEFAULT 'medical'");
         jdbc.update("UPDATE document SET kind = 'treatment' WHERE file_name = 'Mẫu tờ điều trị.docx'");
-        try (var stream = new org.springframework.core.io.ClassPathResource("templates/treatment.docx").getInputStream()) {
-            jdbc.update("""
-                INSERT INTO document (file_name, version, content, kind)
-                VALUES (?, 1, ?, 'treatment')
-                ON CONFLICT (file_name, version) DO UPDATE SET content = EXCLUDED.content, kind = 'treatment'
-                """, "Mẫu tờ điều trị.docx", stream.readAllBytes());
-        } catch (java.io.IOException exception) {
-            throw new IllegalStateException("Không đọc được mẫu tờ điều trị bản 1", exception);
-        }
     }
 
     @Transactional

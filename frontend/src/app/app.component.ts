@@ -100,10 +100,7 @@ export class AppComponent implements OnInit {
       this.documents.set(await firstValueFrom(this.http.get<StoredDocument[]>('/api/documents')));
       const medical = this.medicalDocuments()[0];
       if (medical) await this.loadDocument(medical.id);
-      const treatment = this.treatmentDocuments().find(item => item.fileName === 'Mẫu tờ điều trị.docx' && item.version === 1)
-        ?? this.treatmentDocuments()[0];
-      if (treatment) await this.loadDocument(treatment.id, true);
-      else await this.chooseTreatmentTemplate();
+
     } catch (error) { await this.showError(error); }
     finally { this.busy.set(false); }
   }
@@ -122,18 +119,6 @@ export class AppComponent implements OnInit {
       const detail = await firstValueFrom(this.http.post<DocumentDetail>('/api/documents', form));      this.useDocument(detail, treatment);
       this.documents.set(await firstValueFrom(this.http.get<StoredDocument[]>('/api/documents')));
       this.status.set(`Đã lưu ${detail.fileName}, phiên bản ${detail.version} với ${detail.fieldCount} trường.`);
-    } catch (error) { await this.showError(error); }
-    finally { this.busy.set(false); }
-  }
-
-  async chooseTreatmentTemplate(): Promise<void> {
-    this.busy.set(true);
-    this.loadingMessage.set('Đang mở mẫu điều trị...');
-    try {
-      const detail = await firstValueFrom(this.http.post<DocumentDetail>('/api/documents/treatment', {}));
-      this.useDocument(detail, true);
-      this.documents.set(await firstValueFrom(this.http.get<StoredDocument[]>('/api/documents')));
-      this.status.set('Đã chọn mẫu điều trị trống, đã bỏ dữ liệu cũ và nền vàng.');
     } catch (error) { await this.showError(error); }
     finally { this.busy.set(false); }
   }
@@ -228,6 +213,7 @@ export class AppComponent implements OnInit {
   trackField(_index: number, field: Field): string { return field.name; }
 
   async download(treatment = false): Promise<void> {
+    if (treatment && !this.treatmentDocumentId()) { this.status.set('Upload hoặc chọn mẫu tờ điều trị trước.'); return; }
     if (!treatment && !this.medicalDocumentId()) { this.status.set('Chọn hoặc tải mẫu bệnh án trước.'); return; }
     this.busy.set(true);
     this.loadingMessage.set('Đang tạo file Word...');
@@ -256,7 +242,7 @@ export class AppComponent implements OnInit {
   }
 
   async downloadZip(): Promise<void> {
-    if (!this.medicalDocumentId() || !this.rows().length) return;
+    if (!this.medicalDocumentId() || !this.treatmentDocumentId() || !this.rows().length) return;
     this.busy.set(true);
     this.loadingMessage.set('Đang tạo ZIP cho cả danh sách...');
     this.status.set('Đang tạo file ZIP cho toàn bộ danh sách...');
