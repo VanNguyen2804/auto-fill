@@ -100,6 +100,8 @@ export class AppComponent implements OnInit {
       this.documents.set(await firstValueFrom(this.http.get<StoredDocument[]>('/api/documents')));
       const medical = this.medicalDocuments()[0];
       if (medical) await this.loadDocument(medical.id);
+      const treatment = this.treatmentDocuments()[0];
+      if (treatment) await this.loadDocument(treatment.id, true);
 
     } catch (error) { await this.showError(error); }
     finally { this.busy.set(false); }
