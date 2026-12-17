@@ -37,6 +37,7 @@ public class DocumentService {
         }
         try (var target = open(first); var source = open(second); var out = new ByteArrayOutputStream()) {
             trimMedicalTail(target);
+            reserveSignatureSpace(target);
             removeTreatmentTailLabels(source);
             for (var paragraph : paragraphs(source)) {
                 if (anchorPattern("Họ và tên người bệnh:").matcher(paragraph.getText()).find())
@@ -133,6 +134,21 @@ public class DocumentService {
                 body.setSectPr(p.getCTP().getPPr().getSectPr());
             document.removeBodyElement(last);
         }
+    }
+
+    private void reserveSignatureSpace(XWPFDocument document) {
+        var signature = document.getParagraphs().stream()
+            .filter(p -> p.getText().contains("Giám đốc bệnh viện") && p.getText().contains("Bác sỹ khám bệnh"))
+            .findFirst();
+        if (signature.isEmpty()) return;
+        for (var paragraph : document.getParagraphs()) {
+            if (paragraph.getText().matches("[\\s.…]{10,}") && !hasDrawing(paragraph)) {
+                paragraph.setSpacingBetween(9, org.apache.poi.xwpf.usermodel.LineSpacingRule.EXACT);
+                paragraph.setSpacingBefore(0);
+                paragraph.setSpacingAfter(0);
+            }
+        }
+        signature.get().setSpacingAfter(840);
     }
 
     private void normalizeCombinedPage(XWPFDocument document) {
