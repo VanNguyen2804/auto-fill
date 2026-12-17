@@ -29,11 +29,14 @@ class AutoFillControllerTest {
         DocumentRepository repository = mock(DocumentRepository.class);
         when(repository.find(7)).thenReturn(new DocumentRepository.StoredDocument(
             7, "template.docx", 1, Instant.now(), template));
+        when(repository.find(8)).thenReturn(new DocumentRepository.StoredDocument(
+            8, "custom-treatment.docx", 1, Instant.now(), template));
         ObjectMapper mapper = new ObjectMapper();
         var mvc = MockMvcBuilders.standaloneSetup(
             new AutoFillController(new PatientParser(mapper), new DocumentService(), repository, mapper)).build();
         var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
             .multipart("/api/generate/zip").param("documentId", "7")
+            .param("treatmentDocumentId", "8")
             .param("rows", "[{\"ho_ten\":\"Alice\"},{\"ho_ten\":\"Bob\"}]"))
             .andReturn().getResponse();
         assertEquals(200, response.getStatus());
@@ -46,7 +49,8 @@ class AutoFillControllerTest {
                 names.add(entry.getName());
                 try (XWPFDocument document = new XWPFDocument(new ByteArrayInputStream(zip.readAllBytes()))) {
                     if (entry.getName().startsWith("Benh_an_")) contents.add(document.getParagraphs().get(0).getText());
-                    else assertTrue(document.getDocument().xmlText().contains(entry.getName().contains("Alice") ? "ALICE" : "BOB"));
+                    else assertEquals(entry.getName().contains("Alice") ? "Name: ALICE" : "Name: BOB",
+                        document.getParagraphs().get(0).getText());
                 }
             }
         }

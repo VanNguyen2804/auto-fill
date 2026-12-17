@@ -10,17 +10,26 @@
   <section>
     <h2>1. Mẫu Word và phiên bản</h2>
     <div class="upload-grid">
-      <label>Mẫu điều trị
-        <button type="button" (click)="chooseTreatmentTemplate()" [disabled]="busy()">Chọn mẫu tờ điều trị</button>
-      </label>
-      <label>Tải mẫu Word mới (.docx)
+      <div>
+      <label>Upload mẫu bệnh án (.docx)
         <input type="file" accept=".docx" (change)="onTemplate($event)" [disabled]="busy()">
       </label>
-      <label *ngIf="documents().length">Chọn mẫu đã lưu
-        <select [ngModel]="documentId()" (ngModelChange)="loadDocument($event)" [disabled]="busy()">
-          <option *ngFor="let item of documents()" [ngValue]="item.id">{{item.fileName}} · phiên bản {{item.version}}</option>
+      <label *ngIf="medicalDocuments().length">Mẫu bệnh án đã lưu
+        <select [ngModel]="medicalDocumentId()" (ngModelChange)="loadDocument($event)" [disabled]="busy()">
+          <option *ngFor="let item of medicalDocuments()" [ngValue]="item.id">{{item.fileName}} · phiên bản {{item.version}}</option>
         </select>
       </label>
+      </div>
+      <div>
+        <label>Upload mẫu tờ điều trị (.docx)
+          <input type="file" accept=".docx" (change)="onTemplate($event, true)" [disabled]="busy()">
+        </label>
+        <label *ngIf="treatmentDocuments().length">Mẫu tờ điều trị đã lưu
+          <select [ngModel]="treatmentDocumentId()" (ngModelChange)="loadDocument($event, true)" [disabled]="busy()">
+            <option *ngFor="let item of treatmentDocuments()" [ngValue]="item.id">{{item.fileName}} · phiên bản {{item.version}}</option>
+          </select>
+        </label>
+      </div>
     </div>
   </section>
 

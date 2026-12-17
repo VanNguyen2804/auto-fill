@@ -45,7 +45,9 @@ public class AutoFillController {
     }
 
     @PostMapping(value = "/api/documents", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public Map<String, Object> upload(@RequestPart("template") MultipartFile template) throws Exception {
+    public Map<String, Object> upload(@RequestPart("template") MultipartFile template,
+            @RequestParam(value = "kind", defaultValue = "medical") String kind) throws Exception {
+        if (!List.of("medical", "treatment").contains(kind)) throw new IllegalArgumentException("Loại mẫu không hợp lệ");
         if (template.isEmpty()) throw new IllegalArgumentException("Chọn mẫu Word .docx");
         String name = template.getOriginalFilename();
         if (name == null || !name.toLowerCase().endsWith(".docx")) throw new IllegalArgumentException("Mẫu phải là file .docx");
@@ -58,7 +60,7 @@ public class AutoFillController {
             fields = documents.fields(document);
             mode = documents.hasPlaceholders(document) ? "placeholders" : "dotted";
         }
-        var stored = repository.save(name, template.getBytes());
+        var stored = repository.save(name, template.getBytes(), kind);
         return Map.of("id", stored.id(), "fileName", stored.fileName(), "version", stored.version(),
             "createdAt", stored.createdAt(), "fields", fields, "fieldCount", fields.size(), "mode", mode);
     }
@@ -79,7 +81,7 @@ public class AutoFillController {
                     break;
                 }
             }
-            var stored = repository.save(name, content);
+            var stored = repository.save(name, content, "treatment");
             return document(stored.id());
         }
     }
@@ -113,10 +115,11 @@ public class AutoFillController {
     }
 
     @PostMapping(value = "/api/generate/treatment", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<byte[]> generateTreatment(@RequestParam("values") String valuesJson) throws Exception {
+    public ResponseEntity<byte[]> generateTreatment(@RequestParam("values") String valuesJson,
+            @RequestParam(value = "treatmentDocumentId", required = false) Long treatmentDocumentId) throws Exception {
         Map<String, String> values = mapper.readValue(valuesJson, new TypeReference<>() {});
         try (var stream = new org.springframework.core.io.ClassPathResource("templates/treatment.docx").getInputStream();
-             var document = documents.open(stream.readAllBytes())) {
+             var document = documents.open(treatmentDocumentId == null ? stream.readAllBytes() : repository.find(treatmentDocumentId).content())) {
             String name = values.getOrDefault("ho_ten", "benh_nhan").replaceAll("[^\\p{L}\\p{N}_-]+", "_");
             return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
@@ -128,13 +131,14 @@ public class AutoFillController {
 
     @PostMapping(value = "/api/generate/zip", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<byte[]> generateZip(@RequestParam("documentId") long documentId,
+                                               @RequestParam(value = "treatmentDocumentId", required = false) Long treatmentDocumentId,
                                                @RequestParam("rows") String rowsJson) throws Exception {
         List<Map<String, String>> rows = mapper.readValue(rowsJson, new TypeReference<>() {});
         if (rows == null || rows.isEmpty()) throw new IllegalArgumentException("Danh sách không có dữ liệu");
         byte[] template = repository.find(documentId).content();
         byte[] treatment;
         try (var stream = new org.springframework.core.io.ClassPathResource("templates/treatment.docx").getInputStream()) {
-            treatment = stream.readAllBytes();
+            treatment = treatmentDocumentId == null ? stream.readAllBytes() : repository.find(treatmentDocumentId).content();
         }
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(output)) {

@@ -16,7 +16,7 @@ import jakarta.annotation.PostConstruct;
 @Repository
 public class DocumentRepository {
     public record StoredDocument(long id, String fileName, int version, Instant createdAt, byte[] content) {}
-    public record DocumentSummary(long id, String fileName, int version, Instant createdAt) {}
+    public record DocumentSummary(long id, String fileName, int version, Instant createdAt, String kind) {}
 
     private final JdbcTemplate jdbc;
 
@@ -34,10 +34,26 @@ public class DocumentRepository {
                 CONSTRAINT uq_document_file_version UNIQUE (file_name, version)
             )
             """);
+        jdbc.execute("ALTER TABLE document ADD COLUMN IF NOT EXISTS kind VARCHAR(20) NOT NULL DEFAULT 'medical'");
+        jdbc.update("UPDATE document SET kind = 'treatment' WHERE file_name = 'Mẫu tờ điều trị.docx'");
+        try (var stream = new org.springframework.core.io.ClassPathResource("templates/treatment.docx").getInputStream()) {
+            jdbc.update("""
+                INSERT INTO document (file_name, version, content, kind)
+                VALUES (?, 1, ?, 'treatment')
+                ON CONFLICT (file_name, version) DO UPDATE SET content = EXCLUDED.content, kind = 'treatment'
+                """, "Mẫu tờ điều trị.docx", stream.readAllBytes());
+        } catch (java.io.IOException exception) {
+            throw new IllegalStateException("Không đọc được mẫu tờ điều trị bản 1", exception);
+        }
     }
 
     @Transactional
     public StoredDocument save(String fileName, byte[] content) {
+        return save(fileName, content, "medical");
+    }
+
+    @Transactional
+    public StoredDocument save(String fileName, byte[] content, String kind) {
         // Serialize uploads for the same name, including concurrent Render workers.
         jdbc.query("SELECT pg_advisory_xact_lock(hashtext(?))", rs -> { }, fileName);
         Integer latest = jdbc.queryForObject("SELECT COALESCE(MAX(version), 0) FROM document WHERE file_name = ?", Integer.class, fileName);
@@ -52,6 +68,7 @@ public class DocumentRepository {
             return statement;
         }, holder);
         long id = holder.getKey().longValue();
+        jdbc.update("UPDATE document SET kind = ? WHERE id = ?", kind, id);
         return find(id);
     }
 
@@ -63,8 +80,8 @@ public class DocumentRepository {
     }
 
     public List<DocumentSummary> list() {
-        return jdbc.query("SELECT id, file_name, version, created_at FROM document ORDER BY created_at DESC, id DESC",
+        return jdbc.query("SELECT id, file_name, version, created_at, kind FROM document ORDER BY created_at DESC, id DESC",
             (rs, row) -> new DocumentSummary(rs.getLong("id"), rs.getString("file_name"),
-                rs.getInt("version"), rs.getTimestamp("created_at").toInstant()));
+                rs.getInt("version"), rs.getTimestamp("created_at").toInstant(), rs.getString("kind")));
     }
 }
