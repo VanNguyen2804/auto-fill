@@ -33,6 +33,7 @@ class DocumentServiceTest {
         byte[] result = service.generateCombined(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(medical)),
             java.nio.file.Files.readAllBytes(java.nio.file.Path.of(treatment)),
             Map.of("ho_ten", "Nguyễn Văn A", "tuoi", "51", "ma_benh_nhan", "BN123", "so_luu_tru", "HS456"));
+        java.nio.file.Files.write(java.nio.file.Path.of("target/combined-check2.docx"), result);
         try (var doc = service.open(result)) {
             assertTrue(doc.getDocument().xmlText().contains("TỜ ĐIỀU TRỊ"));
         }

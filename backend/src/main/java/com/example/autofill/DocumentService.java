@@ -33,10 +33,13 @@ public class DocumentService {
         try (var document = open(medical)) { first = generate(document, values); }
         try (var document = open(treatment)) { second = generate(document, values); }
         try (var target = open(first); var source = open(second); var out = new ByteArrayOutputStream()) {
+            normalizeCombinedPage(target);
+            normalizeCombinedPage(source);
             var copied = new java.util.HashMap<String, org.apache.poi.openxml4j.opc.PackagePart>();
             var relationships = new java.util.HashMap<String, String>();
             for (var rel : source.getPackagePart().getRelationships()) {
-                if (rel.getRelationshipType().endsWith("/styles") || rel.getRelationshipType().endsWith("/numbering")) continue;
+                String relationshipKind = rel.getRelationshipType().substring(rel.getRelationshipType().lastIndexOf('/') + 1);
+                if (Set.of("styles", "stylesWithEffects", "numbering", "settings", "webSettings", "fontTable", "theme").contains(relationshipKind)) continue;
                 org.apache.poi.openxml4j.opc.PackageRelationship added;
                 if (rel.getTargetMode() == org.apache.poi.openxml4j.opc.TargetMode.EXTERNAL)
                     added = target.getPackagePart().addExternalRelationship(rel.getTargetURI().toString(), rel.getRelationshipType());
@@ -78,6 +81,56 @@ public class DocumentService {
             target.write(out);
             return out.toByteArray();
         }
+    }
+
+    private void normalizeCombinedPage(XWPFDocument document) {
+        String ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        var body = document.getDocument().getBody();
+        var breaks = ((org.w3c.dom.Element) body.getDomNode()).getElementsByTagNameNS(ns, "br");
+        for (int i = breaks.getLength() - 1; i >= 0; i--) {
+            var element = (org.w3c.dom.Element) breaks.item(i);
+            if (Set.of("column", "page").contains(element.getAttributeNS(ns, "type")))
+                element.getParentNode().removeChild(element);
+        }
+        var sections = ((org.w3c.dom.Element) body.getDomNode()).getElementsByTagNameNS(ns, "sectPr");
+        for (int i = sections.getLength() - 1; i >= 0; i--) {
+            var node = sections.item(i);
+            if (node.getParentNode() != body.getDomNode()) node.getParentNode().removeChild(node);
+        }
+        while (!document.getBodyElements().isEmpty()) {
+            int last = document.getBodyElements().size() - 1;
+            var element = document.getBodyElements().get(last);
+            if (!(element instanceof XWPFParagraph p) || !p.getText().isBlank()
+                || p.getCTP().xmlText().contains("drawing") || p.getCTP().xmlText().contains("pict")) break;
+            document.removeBodyElement(last);
+        }
+        for (var p : paragraphs(document)) {
+            p.setSpacingBefore(0);
+            p.setSpacingAfter(0);
+            p.setPageBreak(false);
+        }
+        for (var table : document.getTables()) for (var row : table.getRows()) {
+            if (row.getHeight() > 10000) row.setHeight(10000);
+            for (var cell : row.getTableCells()) {
+                while (cell.getParagraphs().size() > 1) {
+                    int last = cell.getParagraphs().size() - 1;
+                    var p = cell.getParagraphs().get(last);
+                    if (!p.getText().isBlank() || p.getCTP().xmlText().contains("drawing") || p.getCTP().xmlText().contains("pict")) break;
+                    cell.removeParagraph(last);
+                }
+            }
+        }
+        var section = body.isSetSectPr() ? body.getSectPr() : body.addNewSectPr();
+        if (section.isSetCols()) section.unsetCols();
+        if (section.isSetType()) section.unsetType();
+        var size = section.isSetPgSz() ? section.getPgSz() : section.addNewPgSz();
+        size.setW(java.math.BigInteger.valueOf(11906));
+        size.setH(java.math.BigInteger.valueOf(16838));
+        var margins = section.isSetPgMar() ? section.getPgMar() : section.addNewPgMar();
+        margins.setTop(java.math.BigInteger.valueOf(780));
+        margins.setBottom(java.math.BigInteger.valueOf(280));
+        margins.setLeft(java.math.BigInteger.valueOf(850));
+        margins.setRight(java.math.BigInteger.valueOf(280));
     }
 
     private void remapStyles(org.w3c.dom.Node node, Map<String, String> ids) {
