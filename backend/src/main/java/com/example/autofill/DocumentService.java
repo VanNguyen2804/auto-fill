@@ -33,7 +33,10 @@ public class DocumentService {
         try (var document = open(medical)) { first = generate(document, values); }
         try (var document = open(treatment)) { second = generate(document, values); }
         try (var target = open(first); var source = open(second); var out = new ByteArrayOutputStream()) {
-            normalizeCombinedPage(target);
+            for (var paragraph : paragraphs(source)) {
+                if (anchorPattern("Họ và tên người bệnh:").matcher(paragraph.getText()).find())
+                    paragraph.setAlignment(org.apache.poi.xwpf.usermodel.ParagraphAlignment.LEFT);
+            }
             normalizeCombinedPage(source);
             var copied = new java.util.HashMap<String, org.apache.poi.openxml4j.opc.PackagePart>();
             var relationships = new java.util.HashMap<String, String>();

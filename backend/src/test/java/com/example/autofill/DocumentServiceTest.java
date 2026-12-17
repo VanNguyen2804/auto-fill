@@ -11,6 +11,38 @@ import org.springframework.mock.web.MockMultipartFile;
 
 class DocumentServiceTest {
     @Test
+    void combiningPreservesMedicalColumnsAndParagraphLayout() throws Exception {
+        byte[] medical;
+        byte[] treatment;
+        String paragraphProperties;
+        try (var doc = new XWPFDocument(); var out = new ByteArrayOutputStream()) {
+            var paragraph = doc.createParagraph();
+            paragraph.createRun().setText("BỆNH ÁN NGOẠI TRÚ");
+            paragraph.setAlignment(org.apache.poi.xwpf.usermodel.ParagraphAlignment.CENTER);
+            paragraph.setSpacingAfter(120);
+            var section = paragraph.getCTP().getPPr().addNewSectPr();
+            section.addNewCols().setNum(java.math.BigInteger.valueOf(3));
+            paragraphProperties = paragraph.getCTP().getPPr().xmlText();
+            doc.write(out);
+            medical = out.toByteArray();
+        }
+        try (var doc = new XWPFDocument(); var out = new ByteArrayOutputStream()) {
+            var paragraph = doc.createParagraph();
+            paragraph.createRun().setText("Họ và tên người bệnh: {{ho_ten}}");
+            paragraph.setAlignment(org.apache.poi.xwpf.usermodel.ParagraphAlignment.BOTH);
+            doc.write(out);
+            treatment = out.toByteArray();
+        }
+        try (var result = service.open(service.generateCombined(medical, treatment, Map.of("ho_ten", "Nguyễn Văn A")))) {
+            var first = result.getParagraphs().get(0);
+            assertEquals(120, first.getSpacingAfter());
+            assertEquals(org.apache.poi.xwpf.usermodel.ParagraphAlignment.CENTER, first.getAlignment());
+            assertEquals(java.math.BigInteger.valueOf(3), first.getCTP().getPPr().getSectPr().getCols().getNum());
+            assertEquals(org.apache.poi.xwpf.usermodel.ParagraphAlignment.LEFT,
+                result.getParagraphs().get(2).getAlignment());
+        }
+    }
+    @Test
     void fillsTextBoxTokensWithoutDomLevelThreeCalls() throws Exception {
         try (var document = new XWPFDocument()) {
             document.getDocument().getBody().addNewP().set(
@@ -30,10 +62,14 @@ class DocumentServiceTest {
         String medical = System.getProperty("medicalTemplate");
         String treatment = System.getProperty("treatmentTemplate");
         org.junit.jupiter.api.Assumptions.assumeTrue(medical != null && treatment != null);
+        try (var baseline = service.open(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(medical)))) {
+            java.nio.file.Files.write(java.nio.file.Path.of("target/medical-baseline.docx"), service.generate(baseline,
+                Map.of("ho_ten", "Nguyễn Văn A", "tuoi", "51", "ma_benh_nhan", "BN123", "so_luu_tru", "HS456")));
+        }
         byte[] result = service.generateCombined(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(medical)),
             java.nio.file.Files.readAllBytes(java.nio.file.Path.of(treatment)),
             Map.of("ho_ten", "Nguyễn Văn A", "tuoi", "51", "ma_benh_nhan", "BN123", "so_luu_tru", "HS456"));
-        java.nio.file.Files.write(java.nio.file.Path.of("target/combined-check2.docx"), result);
+        java.nio.file.Files.write(java.nio.file.Files.createTempFile(java.nio.file.Path.of("target"), "combined-check-", ".docx"), result);
         try (var doc = service.open(result)) {
             assertTrue(doc.getDocument().xmlText().contains("TỜ ĐIỀU TRỊ"));
         }
@@ -54,6 +90,9 @@ class DocumentServiceTest {
             assertTrue(result.getDocument().xmlText().contains("BN123"));
             assertTrue(result.getDocument().xmlText().contains("DIỄN TIẾN BỆNH"));
             assertTrue(result.getDocument().xmlText().contains("nextPage"));
+            var nameLine = result.getParagraphs().stream()
+                .filter(p -> p.getText().contains("Họ và tên người bệnh:")).findFirst().orElseThrow();
+            assertEquals(org.apache.poi.xwpf.usermodel.ParagraphAlignment.LEFT, nameLine.getAlignment());
         }
     }
     @Test
